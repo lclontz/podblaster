@@ -10,11 +10,10 @@ namespace PodBlaster
 {
     public static class MsgBox
     {
-        static public async void Show(string mytext)
+        static public async Task ShowAsync(string mytext)
         {
             var dialog = new MessageDialog(mytext, "Test Message");
             await dialog.ShowAsync();
-
         }
 
 

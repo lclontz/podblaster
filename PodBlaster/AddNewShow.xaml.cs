@@ -30,7 +30,7 @@ namespace PodBlaster
 
             Windows.Storage.ApplicationDataContainer roamingSettings = Windows.Storage.ApplicationData.Current.RoamingSettings;
             roamingSettings.Values["newFeedName"] = NewFeedName.Text;
-            roamingSettings.Values["NewRSSName"] = NewRSSName.Text;
+            roamingSettings.Values["newRSSName"] = NewRSSName.Text;
 
             //Debug.WriteLine(NewFeedName.Text);
 
