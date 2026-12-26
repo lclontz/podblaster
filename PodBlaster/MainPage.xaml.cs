@@ -63,16 +63,11 @@ namespace PodBlaster
 
             await OOBE();
 
-            await Write_No_Downloaded_Eps();
+            Write_No_Downloaded_Eps();
 
             StorageFolder PodBlasterFolder = await KnownFolders.MusicLibrary.GetFolderAsync("Podblaster");
 
             await Show_Downloaded_Episodes(PodBlasterFolder);
-
-            string XMLFilePath = PodBlasterFolder.Path + @"\stations.xml";
-
-            Debug.WriteLine("Hey I'm here...");
-            Debug.WriteLine(XMLFilePath);
 
             StorageFile XMLFile = await PodBlasterFolder.GetFileAsync("stations.xml");
             Stream XMLContent = await XMLFile.OpenStreamForReadAsync();
@@ -81,16 +76,10 @@ namespace PodBlaster
 
             using (StreamReader sr = new StreamReader(XMLContent))
             {
-                String line = await sr.ReadToEndAsync();
-                Debug.WriteLine(line);
-                XMLOutput = line;
+                XMLOutput = await sr.ReadToEndAsync();
             }
 
-            //XDocument stationsXML = XDocument.
-            //XDocument.Load(XMLFilePath)
             XDocument stationsXML = XDocument.Parse(XMLOutput);
-            
-            //var elements = stationsXML.Element("stations").Element("station").Write
                 
 
 
@@ -104,18 +93,8 @@ namespace PodBlaster
 
             foreach (var n in podData)
             {
-               PodList.Items.Add(n);
+                PodList.Items.Add(n);
             }
-
-           // PodList.CanDragItems = true;
-            
-           // PodList.Items.OrderByDescending(PodList.Items => )
-            
-            
-
-            //PodList.ItemsSource = podData;
-            
-
         }
 
         private async Task OOBE()
@@ -156,7 +135,7 @@ namespace PodBlaster
                 List<Podcast> starterList = new List<Podcast>();
                 Podcast replyAll = new Podcast();
                 replyAll.stationName = "Reply All";
-                replyAll.stationURL = "http://feeds.gimletmedia.com/hearreplyall";
+                replyAll.stationURL = "https://feeds.gimletmedia.com/hearreplyall";
 
                 starterList.Add(replyAll);
 
@@ -180,13 +159,8 @@ namespace PodBlaster
                     rootElement.AppendChild(stationElement);
                 }
                 
-                Debug.WriteLine(outputXML.InnerXml.ToString());
-
-                string XMLFilePath = podBlasterParent.Path + @"\stations.xml";
                 StorageFile XMLFile = await podBlasterParent.CreateFileAsync("stations.xml");
                 await FileIO.WriteTextAsync(XMLFile, outputXML.InnerXml.ToString());
-
-                Debug.WriteLine("Wrote out XML File!");
 
             }
 
@@ -197,24 +171,20 @@ namespace PodBlaster
             StorageFolder podBlasterDownloads = await KnownFolders.MusicLibrary.GetFolderAsync(@"PodBlaster\Downloads");
             IReadOnlyList<StorageFile> episodesDownloaded = await podBlasterDownloads.GetFilesAsync();
 
-           // episodesDownloaded = new ObservableCollection<Downloaded_Podcast>();
-          
             Downloaded_Episodes.Items.Clear();
 
-            for (int foo = 0; foo < episodesDownloaded.Count(); foo++)
+            foreach (var file in episodesDownloaded)
             {
-                  if (episodesDownloaded[foo].Name.ToString().Substring(0,6) != "_temp_") {
-                    //TextBlock TextBox = new TextBlock();
-
+                string fileName = file.Name;
+                if (!fileName.StartsWith("_temp_"))
+                {
                     ListViewItem downloadedFile = new ListViewItem();
-                    downloadedFile.Content = episodesDownloaded[foo].Name.ToString();
-                    
+                    downloadedFile.Content = fileName;
                     Downloaded_Episodes.Items.Add(downloadedFile);
-               // Downloaded_Episodes.Items.Add(TextBox);
                 }
             }
 
-            if (episodesDownloaded.Count() == 0) { await Write_No_Downloaded_Eps(); }
+            if (episodesDownloaded.Count == 0) { Write_No_Downloaded_Eps(); }
             
         }
 
@@ -289,15 +259,8 @@ namespace PodBlaster
                 TextBlock TextBox = new TextBlock();
                 TextBox.TextWrapping = TextWrapping.Wrap;
 
-                string thisMonth = item.PublishedDate.ToLocalTime().Month.ToString();
-                string thisDay = item.PublishedDate.ToLocalTime().Day.ToString();
-
-                if (thisMonth.Length == 1) { thisMonth = "0" + thisMonth; }
-                if (thisDay.Length == 1) { thisDay = "0" + thisDay; }
-
-
-                TextBox.Text = item.PublishedDate.ToLocalTime().Year.ToString() + "-" +
-                    thisMonth + "-" + thisDay + ": " + item.Title.Text;
+                string formattedDate = item.PublishedDate.ToLocalTime().ToString("yyyy-MM-dd");
+                TextBox.Text = formattedDate + ": " + item.Title.Text;
                     
                     
                 //Uri currentAddUri = new Uri(item.ItemUri.AbsoluteUri);
@@ -305,20 +268,19 @@ namespace PodBlaster
 
 
 
-                Hyperlink hyperlink = new Hyperlink();
+                if (item.Links.Count > 0)
+                {
+                    Hyperlink hyperlink = new Hyperlink();
 
-                Windows.Web.Syndication.SyndicationLink rssLink = item.Links.Last();
-                //string rssLinkToUse = rssLink.Uri.AbsoluteUri.ToString();
+                    Windows.Web.Syndication.SyndicationLink rssLink = item.Links.Last();
 
-                string rssLinkToUse = String.Format("{0}{1}{2}{3}", rssLink.Uri.Scheme,
-                "://", rssLink.Uri.Authority, rssLink.Uri.AbsolutePath);
+                    string rssLinkToUse = String.Format("{0}://{1}{2}",
+                        rssLink.Uri.Scheme, rssLink.Uri.Authority, rssLink.Uri.AbsolutePath);
 
-                
+                    hyperlink.NavigateUri = new Uri(rssLinkToUse);
+                    TextBox.Inlines.Add(hyperlink);
+                }
 
-                hyperlink.NavigateUri = new Uri(rssLinkToUse);
-
-                TextBox.Inlines.Add(hyperlink);
-                
                 Episode_List.Items.Add(TextBox);
 
             }
@@ -331,67 +293,39 @@ namespace PodBlaster
 
         private async Task HttpDownloadAsync(string stationURL, string episodeNameString, string showName)
         {
-
-            Debug.WriteLine("Made it to Download");
-
             Uri uri = new Uri(stationURL);
 
-            Debug.WriteLine("StationURL is " + stationURL);
-            
             StorageFolder PodBlasterFolder = await KnownFolders.MusicLibrary.GetFolderAsync(@"PodBlaster\Downloads");
-
-            Debug.WriteLine("StorageFolder allocated");
 
             StorageFile destinationFile = await PodBlasterFolder.CreateFileAsync(
                 "_temp_" + System.IO.Path.GetFileName(uri.ToString()), CreationCollisionOption.ReplaceExisting);
 
-            
-            Debug.WriteLine("DestinationFile created");
-
             BackgroundDownloader downloader = new BackgroundDownloader();
-
-            Debug.WriteLine("BackgroundDownloader created");
             DownloadOperation download = downloader.CreateDownload(uri, destinationFile);
 
-            Debug.WriteLine("DownloadOperation created");
-
             await Add_Another_Download(System.IO.Path.GetFileName(uri.ToString()));
-           
-            Debug.WriteLine("Status Command Sent");
 
             await download.StartAsync();
 
-            Debug.WriteLine("Download started...");
-
             await CompleteDownloading(System.IO.Path.GetFileName(uri.ToString()));
-            Debug.WriteLine("Download complete...");
 
-            //destinationFile.RenameAsync()
-
-            Debug.WriteLine("Destination file is " + destinationFile.Name.ToString());
             showName = showName.Replace("'", "");
             showName = showName.Replace(":", " - ");
             episodeNameString = episodeNameString.Replace("'", "");
             episodeNameString = episodeNameString.Replace(":", " - ");
 
-            try {
-                await destinationFile.RenameAsync(showName + " - " + episodeNameString + ".mp3", NameCollisionOption.ReplaceExisting);
-                //await destinationFile.RenameAsync(episodeNameString + ".mp3", NameCollisionOption.ReplaceExisting);
-            }
-
-            catch (Exception e)
+            try
             {
-                Debug.WriteLine("We're in the catch");
-                Debug.WriteLine(e);
-                Debug.WriteLine(destinationFile.Name.ToString());
+                await destinationFile.RenameAsync(showName + " - " + episodeNameString + ".mp3", NameCollisionOption.ReplaceExisting);
             }
-
-            Debug.WriteLine("We're through the rename...");
+            catch (Exception)
+            {
+                // File rename failed - file may still be accessible with temp name
+            }
 
             await FixUp_ID3_Tags(destinationFile, showName, episodeNameString);
 
             await Show_Downloaded_Episodes(PodBlasterFolder);
-           
         }
 
 
@@ -444,14 +378,6 @@ namespace PodBlaster
             tag.Album = showName;
 
             await Task.Run(() => TagManager.WriteFile(destinationFile, tag));
-
-            gimmeTheDebug = await Task.Run(() => TagManager.ReadFile(destinationFile));
-
-            string title = tag.Title;
-            Debug.WriteLine(title.ToString());
-
-            string album = tag.Album;
-            Debug.WriteLine(album.ToString());
         }
 
         private async void Copy_Files_to_MP3(object sender, RoutedEventArgs e)
@@ -468,105 +394,81 @@ namespace PodBlaster
             picker.FileTypeFilter.Add("*");
             StorageFolder podcastFolder = await picker.PickSingleFolderAsync();
 
-            if (podcastFolder != null)
+            if (podcastFolder == null)
             {
-                // Add to MRU with metadata (For example, a string that represents the date)
-                string mruToken = Windows.Storage.AccessCache.StorageApplicationPermissions.MostRecentlyUsedList.Add(podcastFolder, "recentPodBlastFolder");
-
-                // Add to FA without metadata
-                string faToken = Windows.Storage.AccessCache.StorageApplicationPermissions.FutureAccessList.Add(podcastFolder);
-
-                Debug.WriteLine("This is the list: " + StorageApplicationPermissions.FutureAccessList.CheckAccess(podcastFolder));
+                return;
             }
 
+            StorageApplicationPermissions.MostRecentlyUsedList.Add(podcastFolder, "recentPodBlastFolder");
+            StorageApplicationPermissions.FutureAccessList.Add(podcastFolder);
 
             StorageFolder PodBlasterFolder = await KnownFolders.MusicLibrary.GetFolderAsync(@"Podblaster\Downloads");
             IReadOnlyList<StorageFile> fileListToCopy = await PodBlasterFolder.GetFilesAsync();
 
-            if (podcastFolder != null)
+            ProgressUnderway.Visibility = Visibility.Visible;
+            StatusCommand.Text = "File copy started. Don't disconnect your player!";
+
+            foreach (var file in fileListToCopy)
             {
-                ProgressUnderway.Visibility = Visibility.Visible;
-                StatusCommand.Text = "File copy started. Don't disconnect your player!";
-
-            
-
-            for (int foo = 0; foo < fileListToCopy.Count(); foo++)
-            {
-
-                Debug.WriteLine(fileListToCopy[foo].Path.ToString());
-                Debug.WriteLine(podcastFolder.Path.ToString());
-                Debug.WriteLine(fileListToCopy[foo].Name.ToString());
-
-                StorageFile destinationFile = await podcastFolder.CreateFileAsync(fileListToCopy[foo].Name.ToString(), CreationCollisionOption.ReplaceExisting);
-
-                await fileListToCopy[foo].CopyAndReplaceAsync(destinationFile);
-
+                StorageFile destinationFile = await podcastFolder.CreateFileAsync(file.Name, CreationCollisionOption.ReplaceExisting);
+                await file.CopyAndReplaceAsync(destinationFile);
             }
+
             StatusCommand.Text = "Podcasts copied. You may now disconnect";
-                ProgressUnderway.Visibility = Visibility.Collapsed;
-                StorageApplicationPermissions.FutureAccessList.Add(podcastFolder);
-            }
-
-            
-
+            ProgressUnderway.Visibility = Visibility.Collapsed;
         }
 
 
         private async void Clear_Cache_Button_Click(object sender, RoutedEventArgs e)
         {
-           StorageFolder PodBlasterFolder = await KnownFolders.MusicLibrary.GetFolderAsync(@"Podblaster\Downloads");
-            IReadOnlyList <StorageFile> fileListToDelete = await PodBlasterFolder.GetFilesAsync();
-            
-            for (int foo=0; foo < fileListToDelete.Count(); foo++ ) { 
+            StorageFolder PodBlasterFolder = await KnownFolders.MusicLibrary.GetFolderAsync(@"Podblaster\Downloads");
+            IReadOnlyList<StorageFile> fileListToDelete = await PodBlasterFolder.GetFilesAsync();
 
-            Debug.WriteLine(fileListToDelete[foo].Path.ToString() );
-
-                await fileListToDelete[foo].DeleteAsync();
- 
-
+            foreach (var file in fileListToDelete)
+            {
+                await file.DeleteAsync();
             }
 
             await Show_Downloaded_Episodes(PodBlasterFolder);
-
         }
 
         private async void Choose_Player_Folder(object sender, RoutedEventArgs e)
         {
             FolderPicker picker = new FolderPicker();
-
             picker.ViewMode = PickerViewMode.List;
-
             picker.SuggestedStartLocation = PickerLocationId.ComputerFolder;
-
-
             picker.FileTypeFilter.Add("*");
+
             playerTargetFolder = await picker.PickSingleFolderAsync();
 
-            string faToken = StorageApplicationPermissions.FutureAccessList.Add(playerTargetFolder);
-
-
-
+            if (playerTargetFolder != null)
+            {
+                StorageApplicationPermissions.FutureAccessList.Add(playerTargetFolder);
+            }
         }
 
-            private async void Episode_List_ItemClick(object sender, ItemClickEventArgs e)
+        private async void Episode_List_ItemClick(object sender, ItemClickEventArgs e)
         {
-
             TextBlock selectedTextBlock = e.ClickedItem as TextBlock;
-            Inline thisLink = selectedTextBlock.Inlines.ElementAt(1);
-            Hyperlink thisLinkURL = (Hyperlink)thisLink;
-            Debug.WriteLine(thisLinkURL.NavigateUri.ToString());
-            Debug.WriteLine("Hey, what about this?");
-            Debug.WriteLine(selectedTextBlock.Text.ToString());
+            if (selectedTextBlock == null || selectedTextBlock.Inlines.Count < 2)
+            {
+                return;
+            }
 
-            string nameOfShow = selectedTextBlock.Text.ToString();
+            Inline thisLink = selectedTextBlock.Inlines.ElementAt(1);
+            Hyperlink thisLinkURL = thisLink as Hyperlink;
+            if (thisLinkURL?.NavigateUri == null)
+            {
+                return;
+            }
+
+            string nameOfShow = selectedTextBlock.Text;
 
             foreach (var c in Path.GetInvalidFileNameChars()) { nameOfShow = nameOfShow.Replace(c, '-'); }
             nameOfShow = nameOfShow.Replace("'", " ");
             nameOfShow = nameOfShow.Replace(":", " - ");
 
-            await HttpDownloadAsync(thisLinkURL.NavigateUri.ToString(), nameOfShow, PodcastHeader.Text.ToString());
-          
-
+            await HttpDownloadAsync(thisLinkURL.NavigateUri.ToString(), nameOfShow, PodcastHeader.Text);
         }
 
         private void Background_Episodes_Image_ImageOpened(object sender, RoutedEventArgs e)
@@ -589,98 +491,75 @@ namespace PodBlaster
         private async void Downloaded_Episodes_ItemClick(object sender, ItemClickEventArgs e)
         {
             TextBlock selectedLocalEpisode = e.ClickedItem as TextBlock;
-            string playFileName = selectedLocalEpisode.Text.ToString();
-            Debug.WriteLine("Here's the filename: ");
-            Debug.WriteLine(playFileName);
+            if (selectedLocalEpisode == null)
+            {
+                return;
+            }
+
+            string playFileName = selectedLocalEpisode.Text;
 
             StorageFolder PodBlasterFolder = await KnownFolders.MusicLibrary.GetFolderAsync(@"Podblaster\Downloads");
             StorageFile playFile = await PodBlasterFolder.GetFileAsync(playFileName);
-            Uri playFileUri = new Uri(playFile.Path.ToString());
-            Debug.WriteLine("Here's the URI:");
-            Debug.WriteLine(playFileUri.ToString());
-            // IMediaPlaybackSource mediaPlaybackSource = 
 
             MediaSource playSource = MediaSource.CreateFromStorageFile(playFile);
-
             Podcast_Player_Element.Source = playSource;
-
         }
 
         private async void Downloaded_Episodes_ButtonClick(object sender, SelectionChangedEventArgs e)
         {
-            //TextBlock selectedLocalEpisode = e.ClickedItem as TextBlock;
-            //var selectedLocalItem = (sender as ListView).SelectedValue.ToString();
+            ListViewItem selectedListItem = Downloaded_Episodes.SelectedItem as ListViewItem;
+            if (selectedListItem?.Content == null)
+            {
+                return;
+            }
 
-            var selectedEpisode = e.AddedItems?.FirstOrDefault();
-            // edit: also get container
-            var container = ((ListViewItem)(Downloaded_Episodes.ContainerFromItem(selectedEpisode)));
-
-           // int selectedListItem = Downloaded_Episodes.SelectedIndex;
-            ListViewItem selectedListItem = (ListViewItem)Downloaded_Episodes.SelectedItem;
-            //ListViewItem thisOne = selectedListItem.Content.ToString();
-
-          //  Debug.WriteLine("The index is " + selectedListItem.Content.ToString() );
             string playFileName = selectedListItem.Content.ToString();
-
-            
-            Debug.WriteLine("Here's the filename: ");
-            Debug.WriteLine(playFileName);
 
             StorageFolder PodBlasterFolder = await KnownFolders.MusicLibrary.GetFolderAsync(@"Podblaster\Downloads");
             StorageFile playFile = await PodBlasterFolder.GetFileAsync(playFileName);
-            Uri playFileUri = new Uri(playFile.Path.ToString());
-            Debug.WriteLine("Here's the URI:");
-            Debug.WriteLine(playFileUri.ToString());
-            // IMediaPlaybackSource mediaPlaybackSource = 
 
             MediaSource playSource = MediaSource.CreateFromStorageFile(playFile);
-
             Podcast_Player_Element.Source = playSource;
-
         }
 
-        private async Task  Write_No_Downloaded_Eps()
+        private void Write_No_Downloaded_Eps()
         {
-
-            TextBlock TextBox = new TextBlock();
-            TextBox.Text = "No Currently Downloaded Episodes";
-            
-            Downloaded_Episodes.Items.Add(TextBox);
-
+            TextBlock textBlock = new TextBlock();
+            textBlock.Text = "No Currently Downloaded Episodes";
+            Downloaded_Episodes.Items.Add(textBlock);
         }
 
         private async void Add_New_Show(object sender, RoutedEventArgs e)
         {
-            // Instantiate window
-
-            string newFeedNameVar;
-
             AddNewShow newShow = new AddNewShow();
             ContentDialogResult addNewResult = await newShow.ShowAsync();
 
+            if (addNewResult != ContentDialogResult.Primary)
+            {
+                return;
+            }
+
             Windows.Storage.ApplicationDataContainer roamingSettings = Windows.Storage.ApplicationData.Current.RoamingSettings;
-            Debug.WriteLine(roamingSettings.Values["newFeedName"]);
-            Debug.WriteLine(roamingSettings.Values["newRSSName"]);
+
+            var feedName = roamingSettings.Values["newFeedName"];
+            var rssUrl = roamingSettings.Values["newRSSName"];
+
+            if (feedName == null || rssUrl == null)
+            {
+                return;
+            }
 
             Podcast createPodcast = new Podcast();
-            createPodcast.stationName = roamingSettings.Values["newFeedName"].ToString();
-            createPodcast.stationURL = roamingSettings.Values["newRSSName"].ToString();
+            createPodcast.stationName = feedName.ToString();
+            createPodcast.stationURL = rssUrl.ToString();
 
             PodList.Items.Add(createPodcast);
 
-            //podcasts.Add(createPodcast);
-
             await Dump_Out_XML();
-
-            Debug.WriteLine(podcasts.Count());
-
-
         }
 
         private async Task Dump_Out_XML()
         {
-            Debug.WriteLine("Debugging Dump...");
-
             XmlDocument outputXML = new XmlDocument();
             
 
@@ -710,83 +589,48 @@ namespace PodBlaster
 
 
                 rootElement.AppendChild(stationElement);
-
-                
-                
-                
-
-                Debug.WriteLine(thisOne.stationName);
-                Debug.WriteLine(thisOne.stationURL);
             }
 
-            
-
-            Debug.WriteLine(outputXML.InnerXml.ToString());
-
             StorageFolder PodBlasterFolder = await KnownFolders.MusicLibrary.GetFolderAsync("Podblaster");
-          
-            string XMLFilePath = PodBlasterFolder.Path + @"\stations.xml";
-
             StorageFile XMLFile = await PodBlasterFolder.GetFileAsync("stations.xml");
-
             await FileIO.WriteTextAsync(XMLFile, outputXML.InnerXml.ToString());
-
-            Debug.WriteLine("Wrote out XML File!");
-
         }
 
         private async void DebugMe_Click(object sender, RoutedEventArgs e)
         {
-
             await Dump_Out_XML();
-            /*
-            StorageFolder PodBlasterFolder = await KnownFolders.MusicLibrary.GetFolderAsync(@"Podblaster\Downloads");
-            StorageFile playFile = await PodBlasterFolder.GetFileAsync("npr_politics.mp3");
-
-            var gimmeTheDebug = await Task.Run(() => TagManager.ReadFile(playFile));
-            var tag = gimmeTheDebug.Tag;
-
-            tag.Title = "NPR Politics - Lee";
-            tag.Album = "Hey Look, An Episode";
-
-            await Task.Run(() => TagManager.WriteFile(playFile, tag));
-
-            gimmeTheDebug = await Task.Run(() => TagManager.ReadFile(playFile));
-
-            string title = tag.Title;
-            Debug.WriteLine(title.ToString());
-            
-            string album = tag.Album;
-            Debug.WriteLine(album.ToString());
-            */
         }
 
         private async void Delete_Show(object sender, RoutedEventArgs e)
         {
-            var item = (sender as MenuFlyoutItem);
+            var item = sender as MenuFlyoutItem;
+            if (item == null)
+            {
+                return;
+            }
 
             var listItem = item.DataContext as Podcast;
+            if (listItem == null)
+            {
+                return;
+            }
 
             PodList.Items.Remove(listItem);
             Clear_Middle();
-            Debug.WriteLine(listItem.ToString());
 
             await Dump_Out_XML();
         }
 
         private void TextBlock_RightTapped(object sender, RightTappedRoutedEventArgs e)
         {
-            var item = (sender as MenuFlyoutItem);
-            var senderList = (ListView)sender;
-            //var senderBlock = (ListViewItem)senderList.SelectedItem;
-
-            var originalSource = (FrameworkElement)e.OriginalSource;
-
-            Debug.WriteLine(originalSource.ToString());
-            DeleteShowFlyout.ShowAt(originalSource);
+            var originalSource = e.OriginalSource as FrameworkElement;
+            if (originalSource != null)
+            {
+                DeleteShowFlyout.ShowAt(originalSource);
+            }
         }
 
-        private async void Clear_Middle()
+        private void Clear_Middle()
         {
             Episode_List.Items.Clear();
             PodcastHeader.Text = "";
@@ -795,97 +639,80 @@ namespace PodBlaster
 
         private async void Delete_Episode(object sender, RoutedEventArgs e)
         {
-            var item = (sender as MenuFlyoutItem);
-
-            Debug.WriteLine("item is " + item.Text.ToString());
+            var item = sender as MenuFlyoutItem;
+            if (item?.DataContext == null)
+            {
+                return;
+            }
 
             var listItem = item.DataContext.ToString();
 
-            Debug.WriteLine(listItem.ToString());
-
             StorageFolder PodBlasterFolder = await KnownFolders.MusicLibrary.GetFolderAsync(@"Podblaster\Downloads");
-            StorageFile fileToDelete = await PodBlasterFolder.GetFileAsync(listItem.ToString());
+            StorageFile fileToDelete = await PodBlasterFolder.GetFileAsync(listItem);
 
             await fileToDelete.DeleteAsync();
             await Show_Downloaded_Episodes(PodBlasterFolder);
-
-            //var listItem = item.DataContext as Podcast;
-
-            // PodList.Items.Remove(listItem);
-            // Clear_Middle();
-            // Debug.WriteLine(listItem.ToString());
-
         }
 
         private async void Copy_Single_File_to_MP3(object sender, RoutedEventArgs e)
         {
-            var item = (sender as MenuFlyoutItem);
-
-            Debug.WriteLine("item is " + item.Text.ToString());
+            var item = sender as MenuFlyoutItem;
+            if (item?.DataContext == null)
+            {
+                return;
+            }
 
             var listItem = item.DataContext.ToString();
 
-            Debug.WriteLine(listItem.ToString());
-
             StorageFolder PodBlasterFolder = await KnownFolders.MusicLibrary.GetFolderAsync(@"Podblaster\Downloads");
-            StorageFile fileToCopy = await PodBlasterFolder.GetFileAsync(listItem.ToString());
+            StorageFile fileToCopy = await PodBlasterFolder.GetFileAsync(listItem);
 
             FolderPicker picker = new FolderPicker();
-
             picker.SuggestedStartLocation = PickerLocationId.ComputerFolder;
-
             picker.FileTypeFilter.Add("*");
+
             StorageFolder podcastFolder = await picker.PickSingleFolderAsync();
+            if (podcastFolder == null)
+            {
+                return;
+            }
 
             StatusCommand.Text = "File copy started. Don't disconnect your player!";
-            
 
-                Debug.WriteLine(fileToCopy.Path.ToString());
-                Debug.WriteLine(podcastFolder.Path.ToString());
-                Debug.WriteLine(fileToCopy.Name.ToString());
+            StorageFile destinationFile = await podcastFolder.CreateFileAsync(fileToCopy.Name, CreationCollisionOption.ReplaceExisting);
+            await fileToCopy.CopyAndReplaceAsync(destinationFile);
 
-                StorageFile destinationFile = await podcastFolder.CreateFileAsync(fileToCopy.Name.ToString(), CreationCollisionOption.ReplaceExisting);
-
-                await fileToCopy.CopyAndReplaceAsync(destinationFile);
-            
             StatusCommand.Text = "Podcast copied. You may now disconnect";
-
         }
 
         private void Downloaded_Episodes_RightTapped(object sender, RightTappedRoutedEventArgs e)
         {
-            var item = (sender as MenuFlyoutItem);
-            var senderList = (ListView)sender;
-            var senderBlock = (ListViewItem)senderList.SelectedItem;
-
-            var originalSource = (FrameworkElement)e.OriginalSource;
-
-            Debug.WriteLine(originalSource.ToString());
-            DeleteDownloadedFlyout.ShowAt(originalSource);
+            var originalSource = e.OriginalSource as FrameworkElement;
+            if (originalSource != null)
+            {
+                DeleteDownloadedFlyout.ShowAt(originalSource);
+            }
         }
 
-        private  async void PodList_DropCompleted(UIElement sender, DropCompletedEventArgs args)
+        private async void PodList_DropCompleted(UIElement sender, DropCompletedEventArgs args)
         {
-            Debug.WriteLine("DropCompleted Fired!");
             await Dump_Out_XML();
         }
 
         private async void PodList_Drop(object sender, DragEventArgs e)
         {
-            Debug.WriteLine("Drop Fired!");
             await Dump_Out_XML();
         }
 
         private async void PodList_DragItemsCompleted(ListViewBase sender, DragItemsCompletedEventArgs args)
         {
-            Debug.WriteLine("Drag Items Completed Fired!");
             await Dump_Out_XML();
         }
 
         private void PodList_DragEnter(object sender, DragEventArgs e)
         {
-                e.AcceptedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Move;
-         }
+            e.AcceptedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Move;
+        }
 
 
 
