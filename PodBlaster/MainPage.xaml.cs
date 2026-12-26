@@ -1,735 +1,657 @@
-﻿using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
-using Windows.Foundation;
-using Windows.UI.Xaml;
-using Windows.UI.Xaml.Controls;
-using Windows.UI.Xaml.Input;
-using Windows.UI.Xaml.Media;
-using Windows.UI.Popups;
-using Windows.UI.Xaml.Navigation;
+﻿using System.Collections.ObjectModel;
 using System.Xml;
-using System.Collections.ObjectModel;
-using System.Threading.Tasks;
 using System.Xml.Linq;
-using System.Diagnostics;
-using Windows.Storage;
-using Windows.Networking.BackgroundTransfer;
-using Windows.Storage.Pickers;
-using Windows.UI.ViewManagement;
-using Windows.Web.Syndication;
-using Windows.UI.Xaml.Documents;
-using TagLibUWP;
-using Windows.UI.Xaml.Media.Imaging;
-using Windows.UI.Xaml.Media.Animation;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Documents;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media.Animation;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Microsoft.UI.Xaml.Navigation;
 using Windows.Media.Core;
+using Windows.Networking.BackgroundTransfer;
+using Windows.Storage;
 using Windows.Storage.AccessCache;
+using Windows.Storage.Pickers;
+using Windows.Web.Syndication;
+using WinRT.Interop;
+using TagLib;
 
-namespace PodBlaster
+namespace PodBlaster;
+
+public sealed partial class MainPage : Page
 {
-    public sealed partial class MainPage : Page
+    public ObservableCollection<Podcast> Podcasts { get; private set; } = new();
+    public ObservableCollection<Podcast_Episode> Episodes { get; private set; } = new();
+
+    private int _currentlyDownloading = 0;
+    private StorageFolder? _playerTargetFolder;
+
+    public MainPage()
     {
-        public ObservableCollection<Podcast> podcasts { get; private set; }
-        public ObservableCollection<Podcast_Episode> episodes { get; private set; }
+        this.InitializeComponent();
 
-        int currentlyDownloading = 0;
+        DragEventHandler onDropEvent = new DragEventHandler(PodList_Drop);
+        PodList.AddHandler(Control.DropEvent, onDropEvent, true);
 
-        StorageFolder playerTargetFolder;
+        StatusCommand.Text = "Ready";
+    }
 
+    protected override async void OnNavigatedTo(NavigationEventArgs e)
+    {
+        base.OnNavigatedTo(e);
 
-        
+        await OOBE();
+        Write_No_Downloaded_Eps();
 
-        public MainPage()
+        StorageFolder podBlasterFolder = await KnownFolders.MusicLibrary.GetFolderAsync("Podblaster");
+        await Show_Downloaded_Episodes(podBlasterFolder);
+
+        StorageFile xmlFile = await podBlasterFolder.GetFileAsync("stations.xml");
+        using Stream xmlContent = await xmlFile.OpenStreamForReadAsync();
+        using StreamReader sr = new StreamReader(xmlContent);
+        string xmlOutput = await sr.ReadToEndAsync();
+
+        XDocument stationsXML = XDocument.Parse(xmlOutput);
+
+        var podData = from query in stationsXML.Descendants("station")
+                      select new Podcast
+                      {
+                          stationName = (string?)query.Element("stationName") ?? "",
+                          stationURL = (string?)query.Element("stationURL") ?? ""
+                      };
+
+        foreach (var n in podData)
         {
-            this.InitializeComponent();
+            PodList.Items.Add(n);
+        }
+    }
 
-            DragEventHandler OnDropEvent = new DragEventHandler(PodList_Drop);
-
-            PodList.AddHandler(Control.DropEvent, OnDropEvent , true);
-
-            StatusCommand.Text = "No Active Downloads";
-
-            ApplicationView.PreferredLaunchViewSize = new Size(320, 1000);
-            ApplicationView.PreferredLaunchWindowingMode = ApplicationViewWindowingMode.PreferredLaunchViewSize;
-
-            podcasts = new ObservableCollection<Podcast>();
-
+    private async Task OOBE()
+    {
+        try
+        {
+            await KnownFolders.MusicLibrary.GetFolderAsync(@"PodBlaster");
+            await KnownFolders.MusicLibrary.GetFolderAsync(@"PodBlaster\Downloads");
+        }
+        catch
+        {
+            StorageFolder musicLibrary = await KnownFolders.MusicLibrary.CreateFolderAsync(@"PodBlaster");
+            await musicLibrary.CreateFolderAsync(@"Downloads");
         }
 
-        protected override async void OnNavigatedTo(NavigationEventArgs e)
+        try
         {
-            base.OnNavigatedTo(e);
-
-            await OOBE();
-
-            Write_No_Downloaded_Eps();
-
-            StorageFolder PodBlasterFolder = await KnownFolders.MusicLibrary.GetFolderAsync("Podblaster");
-
-            await Show_Downloaded_Episodes(PodBlasterFolder);
-
-            StorageFile XMLFile = await PodBlasterFolder.GetFileAsync("stations.xml");
-            Stream XMLContent = await XMLFile.OpenStreamForReadAsync();
-
-            string XMLOutput;
-
-            using (StreamReader sr = new StreamReader(XMLContent))
-            {
-                XMLOutput = await sr.ReadToEndAsync();
-            }
-
-            XDocument stationsXML = XDocument.Parse(XMLOutput);
-                
-
-
-            var podData = from query in stationsXML.Descendants("station")
-                          select new Podcast
-                          {
-                              stationName = (string)query.Element("stationName"),
-                              stationURL = (string)query.Element("stationURL")
-                              
-                          };
-
-            foreach (var n in podData)
-            {
-                PodList.Items.Add(n);
-            }
+            StorageFolder podBlasterParent = await KnownFolders.MusicLibrary.GetFolderAsync(@"PodBlaster");
+            await podBlasterParent.GetFileAsync(@"stations.xml");
         }
-
-        private async Task OOBE()
+        catch
         {
-            // If you haven't used the application before, this will bootstrap you with a sample XML file
-            // and create the root folder and download subfolder.
+            StorageFolder podBlasterParent = await KnownFolders.MusicLibrary.GetFolderAsync(@"PodBlaster");
 
-            // Let's look for the folders...
-
-            try {
-                StorageFolder podBlasterParent = await KnownFolders.MusicLibrary.GetFolderAsync(@"PodBlaster");
-                StorageFolder podBlasterDownloads = await KnownFolders.MusicLibrary.GetFolderAsync(@"PodBlaster\Downloads");
-            } catch
-            {
-                StorageFolder musicLibrary = await KnownFolders.MusicLibrary.CreateFolderAsync(@"PodBlaster");
-                StorageFolder musicLibraryDownloads = await musicLibrary.CreateFolderAsync(@"Downloads");
-
-            }
-
-            // Let's look for an XML file...
-
-            try
-            {
-                StorageFolder podBlasterParent =  await KnownFolders.MusicLibrary.GetFolderAsync(@"PodBlaster");
-                StorageFile podBlasterXML = await podBlasterParent.GetFileAsync(@"stations.xml");
-            } catch {
-                StorageFolder podBlasterParent = await KnownFolders.MusicLibrary.GetFolderAsync(@"PodBlaster");
-
-                XmlDocument outputXML = new XmlDocument();
-
-
-                XmlElement rootElement = outputXML.CreateElement(string.Empty, "stations", string.Empty);
-                outputXML.AppendChild(rootElement);
-
-                XmlSignificantWhitespace sigws = outputXML.CreateSignificantWhitespace("\n\t");
-                rootElement.InsertAfter(sigws, rootElement.FirstChild);
-
-                List<Podcast> starterList = new List<Podcast>();
-                Podcast replyAll = new Podcast();
-                replyAll.stationName = "Reply All";
-                replyAll.stationURL = "https://feeds.gimletmedia.com/hearreplyall";
-
-                starterList.Add(replyAll);
-
-                foreach (Podcast thisOne in starterList)
-                {
-                    XmlElement stationElement = outputXML.CreateElement(string.Empty, "station", string.Empty);
-
-                    XmlElement stationNameElement = outputXML.CreateElement(string.Empty, "stationName", string.Empty);
-
-                    XmlText text1 = outputXML.CreateTextNode(thisOne.stationName);
-                    stationNameElement.AppendChild(text1);
-                    stationElement.AppendChild(stationNameElement);
-                    stationElement.InsertAfter(sigws, stationNameElement);
-
-                    XmlElement stationURLElement = outputXML.CreateElement(string.Empty, "stationURL", string.Empty);
-
-                    XmlText text2 = outputXML.CreateTextNode(thisOne.stationURL);
-                    stationURLElement.AppendChild(text2);
-                    stationElement.AppendChild(stationURLElement);
-                    stationElement.InsertAfter(sigws, stationURLElement);
-                    rootElement.AppendChild(stationElement);
-                }
-                
-                StorageFile XMLFile = await podBlasterParent.CreateFileAsync("stations.xml");
-                await FileIO.WriteTextAsync(XMLFile, outputXML.InnerXml.ToString());
-
-            }
-
-        }
-
-        private async Task Show_Downloaded_Episodes(StorageFolder podBlasterFolder)
-        {
-            StorageFolder podBlasterDownloads = await KnownFolders.MusicLibrary.GetFolderAsync(@"PodBlaster\Downloads");
-            IReadOnlyList<StorageFile> episodesDownloaded = await podBlasterDownloads.GetFilesAsync();
-
-            Downloaded_Episodes.Items.Clear();
-
-            foreach (var file in episodesDownloaded)
-            {
-                string fileName = file.Name;
-                if (!fileName.StartsWith("_temp_"))
-                {
-                    ListViewItem downloadedFile = new ListViewItem();
-                    downloadedFile.Content = fileName;
-                    Downloaded_Episodes.Items.Add(downloadedFile);
-                }
-            }
-
-            if (episodesDownloaded.Count == 0) { Write_No_Downloaded_Eps(); }
-            
-        }
-
-        private async void PodList_ItemClick(object sender, ItemClickEventArgs e)
-        {
-            
-            Windows.Web.Syndication.SyndicationClient client = new Windows.Web.Syndication.SyndicationClient();
-            Windows.Web.Syndication.SyndicationFeed feed;
-
-            Podcast poddy = e.ClickedItem as Podcast;
-
-            string feedName = poddy.stationURL;
-
-            Uri rssFeed = new Uri(feedName);
-            try
-            {
-                feed = await client.RetrieveFeedAsync(rssFeed);
-
-                PushFeedToDetails(feed);
-            } catch
-            {
-                await Show_Error_Dialog("There's a problem downloading that feed. " +
-                    "If you're connected to the Internet, double-check the RSS URL.");
-
-            }
-        }
-
-
-
-        private void PushFeedToDetails(SyndicationFeed feed)
-        {
-
-            Background_Episodes_Image.Opacity = 0;
-
-            Uri getImageFromFeed = feed.ImageUri;
-
-            try { 
-
-            var bgimage = new BitmapImage(getImageFromFeed);
-  
-            Background_Episodes_Image.Source = bgimage;
-                Podcast_PosterImage.Source = bgimage;
-
-                SolidColorBrush blackBrush = new SolidColorBrush(Windows.UI.Colors.Black);
-                
-                PosterBorder.BorderBrush = blackBrush;
-            } catch (Exception e)
-            {
-                Background_Episodes_Image.Source = null;
-                Podcast_PosterImage.Source = null;
-                SolidColorBrush whiteBrush= new SolidColorBrush(Windows.UI.Colors.White);
-
-                PosterBorder.BorderBrush = whiteBrush;
-            }
-
-            episodes = new ObservableCollection<Podcast_Episode>();
-
-            int NumberOfEpisodes = feed.Items.Count;
-
-            PodcastHeader.Text = feed.Title.Text;
-
-            Episode_List.Items.Clear();
-            
-            
-            for (int i = 0; i < (NumberOfEpisodes); i++)
-            {
-                SyndicationItem item = feed.Items[i];
-                SyndicationLink link = feed.Links[0];
-                //  Debug.WriteLine(item.Summary.Text);
-                //  Debug.WriteLine(item.PublishedDate.ToString());
-
-                TextBlock TextBox = new TextBlock();
-                TextBox.TextWrapping = TextWrapping.Wrap;
-
-                string formattedDate = item.PublishedDate.ToLocalTime().ToString("yyyy-MM-dd");
-                TextBox.Text = formattedDate + ": " + item.Title.Text;
-                    
-                    
-                //Uri currentAddUri = new Uri(item.ItemUri.AbsoluteUri);
-                // currentUris.Add(currentAddUri);
-
-
-
-                if (item.Links.Count > 0)
-                {
-                    Hyperlink hyperlink = new Hyperlink();
-
-                    Windows.Web.Syndication.SyndicationLink rssLink = item.Links.Last();
-
-                    string rssLinkToUse = String.Format("{0}://{1}{2}",
-                        rssLink.Uri.Scheme, rssLink.Uri.Authority, rssLink.Uri.AbsolutePath);
-
-                    hyperlink.NavigateUri = new Uri(rssLinkToUse);
-                    TextBox.Inlines.Add(hyperlink);
-                }
-
-                Episode_List.Items.Add(TextBox);
-
-            }
-
-
-
-        }
-
-        
-
-        private async Task HttpDownloadAsync(string stationURL, string episodeNameString, string showName)
-        {
-            Uri uri = new Uri(stationURL);
-
-            StorageFolder PodBlasterFolder = await KnownFolders.MusicLibrary.GetFolderAsync(@"PodBlaster\Downloads");
-
-            StorageFile destinationFile = await PodBlasterFolder.CreateFileAsync(
-                "_temp_" + System.IO.Path.GetFileName(uri.ToString()), CreationCollisionOption.ReplaceExisting);
-
-            BackgroundDownloader downloader = new BackgroundDownloader();
-            DownloadOperation download = downloader.CreateDownload(uri, destinationFile);
-
-            await Add_Another_Download(System.IO.Path.GetFileName(uri.ToString()));
-
-            await download.StartAsync();
-
-            await CompleteDownloading(System.IO.Path.GetFileName(uri.ToString()));
-
-            showName = showName.Replace("'", "");
-            showName = showName.Replace(":", " - ");
-            episodeNameString = episodeNameString.Replace("'", "");
-            episodeNameString = episodeNameString.Replace(":", " - ");
-
-            try
-            {
-                await destinationFile.RenameAsync(showName + " - " + episodeNameString + ".mp3", NameCollisionOption.ReplaceExisting);
-            }
-            catch (Exception)
-            {
-                // File rename failed - file may still be accessible with temp name
-            }
-
-            await FixUp_ID3_Tags(destinationFile, showName, episodeNameString);
-
-            await Show_Downloaded_Episodes(PodBlasterFolder);
-        }
-
-
-
-        private async Task CompleteDownloading(string fileNameDownloading)
-        {
-            currentlyDownloading--;
-            if (currentlyDownloading == 0)
-            {
-                StatusCommand.Text = "All downloads complete.";
-                ProgressUnderway.Visibility = Visibility.Collapsed;
-            } else {
-                ProgressUnderway.Visibility = Visibility.Visible;
-                if (currentlyDownloading == 1) { 
-                StatusCommand.Text = currentlyDownloading + " file currently downloading. ";
-                } else
-                {
-                    StatusCommand.Text = currentlyDownloading + " files currently downloading. ";
-                }
-                //Now downloading " + fileNameDownloading + "...";
-            }
-        }
-
-        private async Task Add_Another_Download(string fileNameDownloading)
-        {
-            currentlyDownloading++;
-            ProgressUnderway.Visibility = Visibility.Visible;
-            if (currentlyDownloading == 1)
-            {
-                StatusCommand.Text = currentlyDownloading + " file currently downloading. ";
-            }
-            else
-            {
-                StatusCommand.Text = currentlyDownloading + " files currently downloading. ";
-            }
-            //Now downloading " + fileNameDownloading + "...";
-
-
-            //BackgroundDownloader downloadingInfo = new BackgroundDownloader();
-
-            //await BackgroundDownloader.GetCurrentDownloadsAsync();
-        }
-
-        private async Task FixUp_ID3_Tags(StorageFile destinationFile, string showName, string episodeNameString)
-        {
-            var gimmeTheDebug = await Task.Run(() => TagManager.ReadFile(destinationFile));
-            var tag = gimmeTheDebug.Tag;
-
-            tag.Title = episodeNameString;
-            tag.Album = showName;
-
-            await Task.Run(() => TagManager.WriteFile(destinationFile, tag));
-        }
-
-        private async void Copy_Files_to_MP3(object sender, RoutedEventArgs e)
-        {
-
-            
-            FolderPicker picker = new FolderPicker();
-
-            picker.ViewMode = PickerViewMode.List;
-
-            picker.SuggestedStartLocation = PickerLocationId.ComputerFolder;
-            
-            
-            picker.FileTypeFilter.Add("*");
-            StorageFolder podcastFolder = await picker.PickSingleFolderAsync();
-
-            if (podcastFolder == null)
-            {
-                return;
-            }
-
-            StorageApplicationPermissions.MostRecentlyUsedList.Add(podcastFolder, "recentPodBlastFolder");
-            StorageApplicationPermissions.FutureAccessList.Add(podcastFolder);
-
-            StorageFolder PodBlasterFolder = await KnownFolders.MusicLibrary.GetFolderAsync(@"Podblaster\Downloads");
-            IReadOnlyList<StorageFile> fileListToCopy = await PodBlasterFolder.GetFilesAsync();
-
-            ProgressUnderway.Visibility = Visibility.Visible;
-            StatusCommand.Text = "File copy started. Don't disconnect your player!";
-
-            foreach (var file in fileListToCopy)
-            {
-                StorageFile destinationFile = await podcastFolder.CreateFileAsync(file.Name, CreationCollisionOption.ReplaceExisting);
-                await file.CopyAndReplaceAsync(destinationFile);
-            }
-
-            StatusCommand.Text = "Podcasts copied. You may now disconnect";
-            ProgressUnderway.Visibility = Visibility.Collapsed;
-        }
-
-
-        private async void Clear_Cache_Button_Click(object sender, RoutedEventArgs e)
-        {
-            StorageFolder PodBlasterFolder = await KnownFolders.MusicLibrary.GetFolderAsync(@"Podblaster\Downloads");
-            IReadOnlyList<StorageFile> fileListToDelete = await PodBlasterFolder.GetFilesAsync();
-
-            foreach (var file in fileListToDelete)
-            {
-                await file.DeleteAsync();
-            }
-
-            await Show_Downloaded_Episodes(PodBlasterFolder);
-        }
-
-        private async void Choose_Player_Folder(object sender, RoutedEventArgs e)
-        {
-            FolderPicker picker = new FolderPicker();
-            picker.ViewMode = PickerViewMode.List;
-            picker.SuggestedStartLocation = PickerLocationId.ComputerFolder;
-            picker.FileTypeFilter.Add("*");
-
-            playerTargetFolder = await picker.PickSingleFolderAsync();
-
-            if (playerTargetFolder != null)
-            {
-                StorageApplicationPermissions.FutureAccessList.Add(playerTargetFolder);
-            }
-        }
-
-        private async void Episode_List_ItemClick(object sender, ItemClickEventArgs e)
-        {
-            TextBlock selectedTextBlock = e.ClickedItem as TextBlock;
-            if (selectedTextBlock == null || selectedTextBlock.Inlines.Count < 2)
-            {
-                return;
-            }
-
-            Inline thisLink = selectedTextBlock.Inlines.ElementAt(1);
-            Hyperlink thisLinkURL = thisLink as Hyperlink;
-            if (thisLinkURL?.NavigateUri == null)
-            {
-                return;
-            }
-
-            string nameOfShow = selectedTextBlock.Text;
-
-            foreach (var c in Path.GetInvalidFileNameChars()) { nameOfShow = nameOfShow.Replace(c, '-'); }
-            nameOfShow = nameOfShow.Replace("'", " ");
-            nameOfShow = nameOfShow.Replace(":", " - ");
-
-            await HttpDownloadAsync(thisLinkURL.NavigateUri.ToString(), nameOfShow, PodcastHeader.Text);
-        }
-
-        private void Background_Episodes_Image_ImageOpened(object sender, RoutedEventArgs e)
-        {
-            var opacityAnimation = new DoubleAnimation
-            {
-                To = .1,
-                Duration = TimeSpan.FromSeconds(1)
-            };
-
-            Storyboard.SetTarget(opacityAnimation, (DependencyObject)sender);
-            Storyboard.SetTargetProperty(opacityAnimation, "Background_Episodes_Image.Opacity");
-
-            var storyboard = new Storyboard();
-            storyboard.Children.Add(opacityAnimation);
-            storyboard.Begin();
-
-        }
-
-        private async void Downloaded_Episodes_ItemClick(object sender, ItemClickEventArgs e)
-        {
-            TextBlock selectedLocalEpisode = e.ClickedItem as TextBlock;
-            if (selectedLocalEpisode == null)
-            {
-                return;
-            }
-
-            string playFileName = selectedLocalEpisode.Text;
-
-            StorageFolder PodBlasterFolder = await KnownFolders.MusicLibrary.GetFolderAsync(@"Podblaster\Downloads");
-            StorageFile playFile = await PodBlasterFolder.GetFileAsync(playFileName);
-
-            MediaSource playSource = MediaSource.CreateFromStorageFile(playFile);
-            Podcast_Player_Element.Source = playSource;
-        }
-
-        private async void Downloaded_Episodes_ButtonClick(object sender, SelectionChangedEventArgs e)
-        {
-            ListViewItem selectedListItem = Downloaded_Episodes.SelectedItem as ListViewItem;
-            if (selectedListItem?.Content == null)
-            {
-                return;
-            }
-
-            string playFileName = selectedListItem.Content.ToString();
-
-            StorageFolder PodBlasterFolder = await KnownFolders.MusicLibrary.GetFolderAsync(@"Podblaster\Downloads");
-            StorageFile playFile = await PodBlasterFolder.GetFileAsync(playFileName);
-
-            MediaSource playSource = MediaSource.CreateFromStorageFile(playFile);
-            Podcast_Player_Element.Source = playSource;
-        }
-
-        private void Write_No_Downloaded_Eps()
-        {
-            TextBlock textBlock = new TextBlock();
-            textBlock.Text = "No Currently Downloaded Episodes";
-            Downloaded_Episodes.Items.Add(textBlock);
-        }
-
-        private async void Add_New_Show(object sender, RoutedEventArgs e)
-        {
-            AddNewShow newShow = new AddNewShow();
-            ContentDialogResult addNewResult = await newShow.ShowAsync();
-
-            if (addNewResult != ContentDialogResult.Primary)
-            {
-                return;
-            }
-
-            Windows.Storage.ApplicationDataContainer roamingSettings = Windows.Storage.ApplicationData.Current.RoamingSettings;
-
-            var feedName = roamingSettings.Values["newFeedName"];
-            var rssUrl = roamingSettings.Values["newRSSName"];
-
-            if (feedName == null || rssUrl == null)
-            {
-                return;
-            }
-
-            Podcast createPodcast = new Podcast();
-            createPodcast.stationName = feedName.ToString();
-            createPodcast.stationURL = rssUrl.ToString();
-
-            PodList.Items.Add(createPodcast);
-
-            await Dump_Out_XML();
-        }
-
-        private async Task Dump_Out_XML()
-        {
             XmlDocument outputXML = new XmlDocument();
-            
-
             XmlElement rootElement = outputXML.CreateElement(string.Empty, "stations", string.Empty);
             outputXML.AppendChild(rootElement);
-            
+
             XmlSignificantWhitespace sigws = outputXML.CreateSignificantWhitespace("\n\t");
             rootElement.InsertAfter(sigws, rootElement.FirstChild);
 
-            foreach (Podcast thisOne in PodList.Items) 
+            List<Podcast> starterList = new()
+            {
+                new Podcast { stationName = "Reply All", stationURL = "https://feeds.gimletmedia.com/hearreplyall" }
+            };
+
+            foreach (Podcast thisOne in starterList)
             {
                 XmlElement stationElement = outputXML.CreateElement(string.Empty, "station", string.Empty);
-                
+
                 XmlElement stationNameElement = outputXML.CreateElement(string.Empty, "stationName", string.Empty);
-                  
                 XmlText text1 = outputXML.CreateTextNode(thisOne.stationName);
                 stationNameElement.AppendChild(text1);
                 stationElement.AppendChild(stationNameElement);
                 stationElement.InsertAfter(sigws, stationNameElement);
 
                 XmlElement stationURLElement = outputXML.CreateElement(string.Empty, "stationURL", string.Empty);
-
                 XmlText text2 = outputXML.CreateTextNode(thisOne.stationURL);
                 stationURLElement.AppendChild(text2);
                 stationElement.AppendChild(stationURLElement);
                 stationElement.InsertAfter(sigws, stationURLElement);
-
-
                 rootElement.AppendChild(stationElement);
             }
 
-            StorageFolder PodBlasterFolder = await KnownFolders.MusicLibrary.GetFolderAsync("Podblaster");
-            StorageFile XMLFile = await PodBlasterFolder.GetFileAsync("stations.xml");
-            await FileIO.WriteTextAsync(XMLFile, outputXML.InnerXml.ToString());
+            StorageFile xmlFile = await podBlasterParent.CreateFileAsync("stations.xml");
+            await FileIO.WriteTextAsync(xmlFile, outputXML.InnerXml);
         }
+    }
 
-        private async void DebugMe_Click(object sender, RoutedEventArgs e)
+    private async Task Show_Downloaded_Episodes(StorageFolder podBlasterFolder)
+    {
+        StorageFolder podBlasterDownloads = await KnownFolders.MusicLibrary.GetFolderAsync(@"PodBlaster\Downloads");
+        IReadOnlyList<StorageFile> episodesDownloaded = await podBlasterDownloads.GetFilesAsync();
+
+        Downloaded_Episodes.Items.Clear();
+
+        foreach (var file in episodesDownloaded)
         {
-            await Dump_Out_XML();
-        }
-
-        private async void Delete_Show(object sender, RoutedEventArgs e)
-        {
-            var item = sender as MenuFlyoutItem;
-            if (item == null)
+            string fileName = file.Name;
+            if (!fileName.StartsWith("_temp_"))
             {
-                return;
-            }
-
-            var listItem = item.DataContext as Podcast;
-            if (listItem == null)
-            {
-                return;
-            }
-
-            PodList.Items.Remove(listItem);
-            Clear_Middle();
-
-            await Dump_Out_XML();
-        }
-
-        private void TextBlock_RightTapped(object sender, RightTappedRoutedEventArgs e)
-        {
-            var originalSource = e.OriginalSource as FrameworkElement;
-            if (originalSource != null)
-            {
-                DeleteShowFlyout.ShowAt(originalSource);
+                ListViewItem downloadedFile = new ListViewItem();
+                downloadedFile.Content = fileName;
+                Downloaded_Episodes.Items.Add(downloadedFile);
             }
         }
 
-        private void Clear_Middle()
+        if (episodesDownloaded.Count == 0)
         {
-            Episode_List.Items.Clear();
-            PodcastHeader.Text = "";
+            Write_No_Downloaded_Eps();
+        }
+    }
+
+    private async void PodList_ItemClick(object sender, ItemClickEventArgs e)
+    {
+        SyndicationClient client = new SyndicationClient();
+
+        Podcast? podcast = e.ClickedItem as Podcast;
+        if (podcast == null) return;
+
+        string feedName = podcast.stationURL;
+        Uri rssFeed = new Uri(feedName);
+
+        try
+        {
+            SyndicationFeed feed = await client.RetrieveFeedAsync(rssFeed);
+            PushFeedToDetails(feed);
+        }
+        catch
+        {
+            await Show_Error_Dialog("There's a problem downloading that feed. " +
+                "If you're connected to the Internet, double-check the RSS URL.");
+        }
+    }
+
+    private void PushFeedToDetails(SyndicationFeed feed)
+    {
+        Background_Episodes_Image.Opacity = 0;
+
+        Uri? getImageFromFeed = feed.ImageUri;
+
+        try
+        {
+            if (getImageFromFeed != null)
+            {
+                var bgimage = new BitmapImage(getImageFromFeed);
+                Background_Episodes_Image.Source = bgimage;
+                Podcast_PosterImage.Source = bgimage;
+            }
+        }
+        catch
+        {
             Background_Episodes_Image.Source = null;
+            Podcast_PosterImage.Source = null;
         }
 
-        private async void Delete_Episode(object sender, RoutedEventArgs e)
+        int numberOfEpisodes = feed.Items.Count;
+        PodcastHeader.Text = feed.Title?.Text ?? "Unknown Podcast";
+
+        Episode_List.Items.Clear();
+
+        for (int i = 0; i < numberOfEpisodes; i++)
         {
-            var item = sender as MenuFlyoutItem;
-            if (item?.DataContext == null)
+            SyndicationItem item = feed.Items[i];
+
+            TextBlock textBox = new TextBlock();
+            textBox.TextWrapping = TextWrapping.Wrap;
+
+            string formattedDate = item.PublishedDate.ToLocalTime().ToString("yyyy-MM-dd");
+            textBox.Text = formattedDate + ": " + item.Title?.Text;
+
+            if (item.Links.Count > 0)
             {
-                return;
+                Hyperlink hyperlink = new Hyperlink();
+                SyndicationLink rssLink = item.Links.Last();
+
+                string rssLinkToUse = $"{rssLink.Uri.Scheme}://{rssLink.Uri.Authority}{rssLink.Uri.AbsolutePath}";
+
+                hyperlink.NavigateUri = new Uri(rssLinkToUse);
+                textBox.Inlines.Add(hyperlink);
             }
 
-            var listItem = item.DataContext.ToString();
-
-            StorageFolder PodBlasterFolder = await KnownFolders.MusicLibrary.GetFolderAsync(@"Podblaster\Downloads");
-            StorageFile fileToDelete = await PodBlasterFolder.GetFileAsync(listItem);
-
-            await fileToDelete.DeleteAsync();
-            await Show_Downloaded_Episodes(PodBlasterFolder);
+            Episode_List.Items.Add(textBox);
         }
+    }
 
-        private async void Copy_Single_File_to_MP3(object sender, RoutedEventArgs e)
+    private async Task HttpDownloadAsync(string stationURL, string episodeNameString, string showName)
+    {
+        Uri uri = new Uri(stationURL);
+
+        StorageFolder podBlasterFolder = await KnownFolders.MusicLibrary.GetFolderAsync(@"PodBlaster\Downloads");
+
+        StorageFile destinationFile = await podBlasterFolder.CreateFileAsync(
+            "_temp_" + Path.GetFileName(uri.ToString()), CreationCollisionOption.ReplaceExisting);
+
+        BackgroundDownloader downloader = new BackgroundDownloader();
+        DownloadOperation download = downloader.CreateDownload(uri, destinationFile);
+
+        await Add_Another_Download(Path.GetFileName(uri.ToString()));
+        await download.StartAsync();
+        await CompleteDownloading(Path.GetFileName(uri.ToString()));
+
+        showName = showName.Replace("'", "").Replace(":", " - ");
+        episodeNameString = episodeNameString.Replace("'", "").Replace(":", " - ");
+
+        try
         {
-            var item = sender as MenuFlyoutItem;
-            if (item?.DataContext == null)
-            {
-                return;
-            }
-
-            var listItem = item.DataContext.ToString();
-
-            StorageFolder PodBlasterFolder = await KnownFolders.MusicLibrary.GetFolderAsync(@"Podblaster\Downloads");
-            StorageFile fileToCopy = await PodBlasterFolder.GetFileAsync(listItem);
-
-            FolderPicker picker = new FolderPicker();
-            picker.SuggestedStartLocation = PickerLocationId.ComputerFolder;
-            picker.FileTypeFilter.Add("*");
-
-            StorageFolder podcastFolder = await picker.PickSingleFolderAsync();
-            if (podcastFolder == null)
-            {
-                return;
-            }
-
-            StatusCommand.Text = "File copy started. Don't disconnect your player!";
-
-            StorageFile destinationFile = await podcastFolder.CreateFileAsync(fileToCopy.Name, CreationCollisionOption.ReplaceExisting);
-            await fileToCopy.CopyAndReplaceAsync(destinationFile);
-
-            StatusCommand.Text = "Podcast copied. You may now disconnect";
+            await destinationFile.RenameAsync(showName + " - " + episodeNameString + ".mp3", NameCollisionOption.ReplaceExisting);
         }
+        catch { }
 
-        private void Downloaded_Episodes_RightTapped(object sender, RightTappedRoutedEventArgs e)
+        await FixUp_ID3_Tags(destinationFile, showName, episodeNameString);
+        await Show_Downloaded_Episodes(podBlasterFolder);
+    }
+
+    private Task CompleteDownloading(string fileNameDownloading)
+    {
+        _currentlyDownloading--;
+        if (_currentlyDownloading == 0)
         {
-            var originalSource = e.OriginalSource as FrameworkElement;
-            if (originalSource != null)
-            {
-                DeleteDownloadedFlyout.ShowAt(originalSource);
-            }
+            StatusCommand.Text = "All downloads complete";
+            ProgressUnderway.Visibility = Visibility.Collapsed;
+            ProgressUnderway.IsActive = false;
         }
-
-        private async void PodList_DropCompleted(UIElement sender, DropCompletedEventArgs args)
+        else
         {
-            await Dump_Out_XML();
+            ProgressUnderway.Visibility = Visibility.Visible;
+            ProgressUnderway.IsActive = true;
+            StatusCommand.Text = _currentlyDownloading == 1
+                ? "1 file downloading..."
+                : $"{_currentlyDownloading} files downloading...";
         }
+        return Task.CompletedTask;
+    }
 
-        private async void PodList_Drop(object sender, DragEventArgs e)
+    private Task Add_Another_Download(string fileNameDownloading)
+    {
+        _currentlyDownloading++;
+        ProgressUnderway.Visibility = Visibility.Visible;
+        ProgressUnderway.IsActive = true;
+        StatusCommand.Text = _currentlyDownloading == 1
+            ? "1 file downloading..."
+            : $"{_currentlyDownloading} files downloading...";
+        return Task.CompletedTask;
+    }
+
+    private async Task FixUp_ID3_Tags(StorageFile destinationFile, string showName, string episodeNameString)
+    {
+        try
         {
-            await Dump_Out_XML();
+            using var stream = await destinationFile.OpenStreamForWriteAsync();
+            var tagFile = TagLib.File.Create(new StreamFileAbstraction(destinationFile.Name, stream, stream));
+            tagFile.Tag.Title = episodeNameString;
+            tagFile.Tag.Album = showName;
+            tagFile.Save();
         }
+        catch { }
+    }
 
-        private async void PodList_DragItemsCompleted(ListViewBase sender, DragItemsCompletedEventArgs args)
+    private async void Copy_Files_to_MP3(object sender, RoutedEventArgs e)
+    {
+        FolderPicker picker = new FolderPicker();
+        picker.ViewMode = PickerViewMode.List;
+        picker.SuggestedStartLocation = PickerLocationId.ComputerFolder;
+        picker.FileTypeFilter.Add("*");
+
+        InitializeWithWindow(picker);
+        StorageFolder? podcastFolder = await picker.PickSingleFolderAsync();
+
+        if (podcastFolder == null) return;
+
+        StorageApplicationPermissions.MostRecentlyUsedList.Add(podcastFolder, "recentPodBlastFolder");
+        StorageApplicationPermissions.FutureAccessList.Add(podcastFolder);
+
+        StorageFolder podBlasterFolder = await KnownFolders.MusicLibrary.GetFolderAsync(@"Podblaster\Downloads");
+        IReadOnlyList<StorageFile> fileListToCopy = await podBlasterFolder.GetFilesAsync();
+
+        ProgressUnderway.Visibility = Visibility.Visible;
+        ProgressUnderway.IsActive = true;
+        StatusCommand.Text = "Copying files...";
+
+        foreach (var file in fileListToCopy)
         {
-            await Dump_Out_XML();
+            StorageFile destFile = await podcastFolder.CreateFileAsync(file.Name, CreationCollisionOption.ReplaceExisting);
+            await file.CopyAndReplaceAsync(destFile);
         }
 
-        private void PodList_DragEnter(object sender, DragEventArgs e)
+        StatusCommand.Text = "Files copied successfully";
+        ProgressUnderway.Visibility = Visibility.Collapsed;
+        ProgressUnderway.IsActive = false;
+    }
+
+    private async void Clear_Cache_Button_Click(object sender, RoutedEventArgs e)
+    {
+        StorageFolder podBlasterFolder = await KnownFolders.MusicLibrary.GetFolderAsync(@"Podblaster\Downloads");
+        IReadOnlyList<StorageFile> fileListToDelete = await podBlasterFolder.GetFilesAsync();
+
+        foreach (var file in fileListToDelete)
         {
-            e.AcceptedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Move;
+            await file.DeleteAsync();
         }
 
+        await Show_Downloaded_Episodes(podBlasterFolder);
+        StatusCommand.Text = "Downloads cleared";
+    }
 
+    private async void Choose_Player_Folder(object sender, RoutedEventArgs e)
+    {
+        FolderPicker picker = new FolderPicker();
+        picker.ViewMode = PickerViewMode.List;
+        picker.SuggestedStartLocation = PickerLocationId.ComputerFolder;
+        picker.FileTypeFilter.Add("*");
 
-        private async Task Show_Error_Dialog(string errorMessage)
+        InitializeWithWindow(picker);
+        _playerTargetFolder = await picker.PickSingleFolderAsync();
+
+        if (_playerTargetFolder != null)
         {
-
-            var messageDialog = new MessageDialog(errorMessage);
-            messageDialog.Commands.Add(new UICommand("Close"));
-            messageDialog.DefaultCommandIndex = 0;
-            messageDialog.CancelCommandIndex = 0;
-
-            await messageDialog.ShowAsync();
+            StorageApplicationPermissions.FutureAccessList.Add(_playerTargetFolder);
+            StatusCommand.Text = $"Player folder: {_playerTargetFolder.Name}";
         }
+    }
 
-        private void Edit_Show(object sender, RoutedEventArgs e)
+    private async void Episode_List_ItemClick(object sender, ItemClickEventArgs e)
+    {
+        TextBlock? selectedTextBlock = e.ClickedItem as TextBlock;
+        if (selectedTextBlock == null || selectedTextBlock.Inlines.Count < 2) return;
+
+        Inline thisLink = selectedTextBlock.Inlines.ElementAt(1);
+        Hyperlink? thisLinkURL = thisLink as Hyperlink;
+        if (thisLinkURL?.NavigateUri == null) return;
+
+        string nameOfShow = selectedTextBlock.Text ?? "";
+
+        foreach (var c in Path.GetInvalidFileNameChars())
         {
-
+            nameOfShow = nameOfShow.Replace(c, '-');
         }
+        nameOfShow = nameOfShow.Replace("'", " ").Replace(":", " - ");
+
+        await HttpDownloadAsync(thisLinkURL.NavigateUri.ToString(), nameOfShow, PodcastHeader.Text ?? "");
+    }
+
+    private void Background_Episodes_Image_ImageOpened(object sender, RoutedEventArgs e)
+    {
+        var opacityAnimation = new DoubleAnimation
+        {
+            To = 0.08,
+            Duration = TimeSpan.FromMilliseconds(500)
+        };
+
+        Storyboard.SetTarget(opacityAnimation, (DependencyObject)sender);
+        Storyboard.SetTargetProperty(opacityAnimation, "Opacity");
+
+        var storyboard = new Storyboard();
+        storyboard.Children.Add(opacityAnimation);
+        storyboard.Begin();
+    }
+
+    private async void Downloaded_Episodes_ItemClick(object sender, ItemClickEventArgs e)
+    {
+        TextBlock? selectedLocalEpisode = e.ClickedItem as TextBlock;
+        if (selectedLocalEpisode == null) return;
+
+        string playFileName = selectedLocalEpisode.Text ?? "";
+
+        StorageFolder podBlasterFolder = await KnownFolders.MusicLibrary.GetFolderAsync(@"Podblaster\Downloads");
+        StorageFile playFile = await podBlasterFolder.GetFileAsync(playFileName);
+
+        MediaSource playSource = MediaSource.CreateFromStorageFile(playFile);
+        Podcast_Player_Element.Source = playSource;
+    }
+
+    private async void Downloaded_Episodes_ButtonClick(object sender, SelectionChangedEventArgs e)
+    {
+        ListViewItem? selectedListItem = Downloaded_Episodes.SelectedItem as ListViewItem;
+        if (selectedListItem?.Content == null) return;
+
+        string playFileName = selectedListItem.Content.ToString() ?? "";
+
+        StorageFolder podBlasterFolder = await KnownFolders.MusicLibrary.GetFolderAsync(@"Podblaster\Downloads");
+        StorageFile playFile = await podBlasterFolder.GetFileAsync(playFileName);
+
+        MediaSource playSource = MediaSource.CreateFromStorageFile(playFile);
+        Podcast_Player_Element.Source = playSource;
+    }
+
+    private void Write_No_Downloaded_Eps()
+    {
+        TextBlock textBlock = new TextBlock
+        {
+            Text = "No downloaded episodes",
+            Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"]
+        };
+        Downloaded_Episodes.Items.Add(textBlock);
+    }
+
+    private async void Add_New_Show(object sender, RoutedEventArgs e)
+    {
+        AddNewShow dialog = new AddNewShow();
+        dialog.XamlRoot = this.XamlRoot;
+
+        ContentDialogResult result = await dialog.ShowAsync();
+
+        if (result != ContentDialogResult.Primary) return;
+
+        var roamingSettings = Windows.Storage.ApplicationData.Current.RoamingSettings;
+
+        var feedName = roamingSettings.Values["newFeedName"];
+        var rssUrl = roamingSettings.Values["newRSSName"];
+
+        if (feedName == null || rssUrl == null) return;
+
+        Podcast createPodcast = new Podcast
+        {
+            stationName = feedName.ToString() ?? "",
+            stationURL = rssUrl.ToString() ?? ""
+        };
+
+        PodList.Items.Add(createPodcast);
+        await Dump_Out_XML();
+
+        StatusCommand.Text = $"Added: {createPodcast.stationName}";
+    }
+
+    private async Task Dump_Out_XML()
+    {
+        XmlDocument outputXML = new XmlDocument();
+
+        XmlElement rootElement = outputXML.CreateElement(string.Empty, "stations", string.Empty);
+        outputXML.AppendChild(rootElement);
+
+        XmlSignificantWhitespace sigws = outputXML.CreateSignificantWhitespace("\n\t");
+        rootElement.InsertAfter(sigws, rootElement.FirstChild);
+
+        foreach (Podcast thisOne in PodList.Items.Cast<Podcast>())
+        {
+            XmlElement stationElement = outputXML.CreateElement(string.Empty, "station", string.Empty);
+
+            XmlElement stationNameElement = outputXML.CreateElement(string.Empty, "stationName", string.Empty);
+            XmlText text1 = outputXML.CreateTextNode(thisOne.stationName);
+            stationNameElement.AppendChild(text1);
+            stationElement.AppendChild(stationNameElement);
+            stationElement.InsertAfter(sigws, stationNameElement);
+
+            XmlElement stationURLElement = outputXML.CreateElement(string.Empty, "stationURL", string.Empty);
+            XmlText text2 = outputXML.CreateTextNode(thisOne.stationURL);
+            stationURLElement.AppendChild(text2);
+            stationElement.AppendChild(stationURLElement);
+            stationElement.InsertAfter(sigws, stationURLElement);
+
+            rootElement.AppendChild(stationElement);
+        }
+
+        StorageFolder podBlasterFolder = await KnownFolders.MusicLibrary.GetFolderAsync("Podblaster");
+        StorageFile xmlFile = await podBlasterFolder.GetFileAsync("stations.xml");
+        await FileIO.WriteTextAsync(xmlFile, outputXML.InnerXml);
+    }
+
+    private async void DebugMe_Click(object sender, RoutedEventArgs e)
+    {
+        await Dump_Out_XML();
+    }
+
+    private async void Delete_Show(object sender, RoutedEventArgs e)
+    {
+        var item = sender as MenuFlyoutItem;
+        if (item == null) return;
+
+        var listItem = item.DataContext as Podcast;
+        if (listItem == null) return;
+
+        PodList.Items.Remove(listItem);
+        Clear_Middle();
+
+        await Dump_Out_XML();
+        StatusCommand.Text = $"Removed: {listItem.stationName}";
+    }
+
+    private void TextBlock_RightTapped(object sender, RightTappedRoutedEventArgs e)
+    {
+        var originalSource = e.OriginalSource as FrameworkElement;
+        if (originalSource != null)
+        {
+            DeleteShowFlyout.ShowAt(originalSource);
+        }
+    }
+
+    private void Clear_Middle()
+    {
+        Episode_List.Items.Clear();
+        PodcastHeader.Text = "Select a podcast";
+        Background_Episodes_Image.Source = null;
+        Podcast_PosterImage.Source = null;
+    }
+
+    private async void Delete_Episode(object sender, RoutedEventArgs e)
+    {
+        var item = sender as MenuFlyoutItem;
+        if (item?.DataContext == null) return;
+
+        var listItem = item.DataContext.ToString();
+
+        StorageFolder podBlasterFolder = await KnownFolders.MusicLibrary.GetFolderAsync(@"Podblaster\Downloads");
+        StorageFile fileToDelete = await podBlasterFolder.GetFileAsync(listItem ?? "");
+
+        await fileToDelete.DeleteAsync();
+        await Show_Downloaded_Episodes(podBlasterFolder);
+
+        StatusCommand.Text = "Episode deleted";
+    }
+
+    private async void Copy_Single_File_to_MP3(object sender, RoutedEventArgs e)
+    {
+        var item = sender as MenuFlyoutItem;
+        if (item?.DataContext == null) return;
+
+        var listItem = item.DataContext.ToString() ?? "";
+
+        StorageFolder podBlasterFolder = await KnownFolders.MusicLibrary.GetFolderAsync(@"Podblaster\Downloads");
+        StorageFile fileToCopy = await podBlasterFolder.GetFileAsync(listItem);
+
+        FolderPicker picker = new FolderPicker();
+        picker.SuggestedStartLocation = PickerLocationId.ComputerFolder;
+        picker.FileTypeFilter.Add("*");
+
+        InitializeWithWindow(picker);
+        StorageFolder? podcastFolder = await picker.PickSingleFolderAsync();
+        if (podcastFolder == null) return;
+
+        StatusCommand.Text = "Copying...";
+
+        StorageFile destinationFile = await podcastFolder.CreateFileAsync(fileToCopy.Name, CreationCollisionOption.ReplaceExisting);
+        await fileToCopy.CopyAndReplaceAsync(destinationFile);
+
+        StatusCommand.Text = "File copied successfully";
+    }
+
+    private void Downloaded_Episodes_RightTapped(object sender, RightTappedRoutedEventArgs e)
+    {
+        var originalSource = e.OriginalSource as FrameworkElement;
+        if (originalSource != null)
+        {
+            DeleteDownloadedFlyout.ShowAt(originalSource);
+        }
+    }
+
+    private async void PodList_DropCompleted(UIElement sender, DropCompletedEventArgs args)
+    {
+        await Dump_Out_XML();
+    }
+
+    private async void PodList_Drop(object sender, DragEventArgs e)
+    {
+        await Dump_Out_XML();
+    }
+
+    private async void PodList_DragItemsCompleted(ListViewBase sender, DragItemsCompletedEventArgs args)
+    {
+        await Dump_Out_XML();
+    }
+
+    private void PodList_DragEnter(object sender, DragEventArgs e)
+    {
+        e.AcceptedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Move;
+    }
+
+    private async Task Show_Error_Dialog(string errorMessage)
+    {
+        ContentDialog dialog = new ContentDialog
+        {
+            Title = "Error",
+            Content = errorMessage,
+            CloseButtonText = "OK",
+            XamlRoot = this.XamlRoot
+        };
+
+        await dialog.ShowAsync();
+    }
+
+    private void Edit_Show(object sender, RoutedEventArgs e)
+    {
+        // TODO: Implement edit functionality
+    }
+
+    private void InitializeWithWindow(object picker)
+    {
+        var window = App.MainWindow;
+        if (window != null)
+        {
+            var hwnd = WindowNative.GetWindowHandle(window);
+            InitializeWithWindow(picker, hwnd);
+        }
+    }
+
+    private static void InitializeWithWindow(object obj, IntPtr hwnd)
+    {
+        WinRT.Interop.InitializeWithWindow.Initialize(obj, hwnd);
+    }
+}
+
+// Helper class for TagLib
+public class StreamFileAbstraction : TagLib.File.IFileAbstraction
+{
+    public string Name { get; }
+    public Stream ReadStream { get; }
+    public Stream WriteStream { get; }
+
+    public StreamFileAbstraction(string name, Stream readStream, Stream writeStream)
+    {
+        Name = name;
+        ReadStream = readStream;
+        WriteStream = writeStream;
+    }
+
+    public void CloseStream(Stream stream)
+    {
+        stream?.Close();
     }
 }

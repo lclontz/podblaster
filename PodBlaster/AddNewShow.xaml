@@ -2,19 +2,24 @@
     x:Class="PodBlaster.AddNewShow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:local="using:PodBlaster"
-    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    mc:Ignorable="d"
-    Title="Add New RSS Feed"
-    PrimaryButtonText="Submit"
+    Title="Add New Podcast"
+    PrimaryButtonText="Add"
     SecondaryButtonText="Cancel"
+    DefaultButton="Primary"
     PrimaryButtonClick="ContentDialog_PrimaryButtonClick"
     SecondaryButtonClick="ContentDialog_SecondaryButtonClick">
 
-    <Grid Margin="0,0,0,-43">
-        <TextBox PlaceholderText="Feed Name" x:Name="NewFeedName" HorizontalAlignment="Stretch" Margin="0,0,0,96" VerticalAlignment="Stretch"/>
+    <StackPanel Spacing="16" MinWidth="400">
+        <TextBlock Text="Enter the podcast name and RSS feed URL to subscribe."
+                   TextWrapping="Wrap"
+                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
 
-        <TextBox Margin="0,50,0,47" PlaceholderText="Paste RSS Here..." x:Name="NewRSSName" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
-    </Grid>
+        <TextBox x:Name="NewFeedName"
+                 Header="Podcast Name"
+                 PlaceholderText="e.g., The Daily" />
+
+        <TextBox x:Name="NewRSSName"
+                 Header="RSS Feed URL"
+                 PlaceholderText="https://feeds.example.com/podcast.xml" />
+    </StackPanel>
 </ContentDialog>

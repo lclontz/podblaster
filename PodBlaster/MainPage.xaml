@@ -3,105 +3,297 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:PodBlaster"
-    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    mc:Ignorable="d"
-    Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+    Background="Transparent">
 
     <Page.Resources>
         <MenuFlyout x:Name="DeleteShowFlyout" x:Key="DeleteShowFlyoutKey">
-            <MenuFlyoutItem Text="Edit Show" Click="Edit_Show" />
-            <MenuFlyoutItem Text="Delete Show" Click="Delete_Show" />
+            <MenuFlyoutItem Text="Edit Show" Click="Edit_Show">
+                <MenuFlyoutItem.Icon>
+                    <FontIcon Glyph="&#xE70F;" />
+                </MenuFlyoutItem.Icon>
+            </MenuFlyoutItem>
+            <MenuFlyoutItem Text="Delete Show" Click="Delete_Show">
+                <MenuFlyoutItem.Icon>
+                    <FontIcon Glyph="&#xE74D;" />
+                </MenuFlyoutItem.Icon>
+            </MenuFlyoutItem>
         </MenuFlyout>
 
         <MenuFlyout x:Name="DeleteDownloadedFlyout" x:Key="DeleteDownloadedFlyoutKey">
-            <MenuFlyoutItem Text="Delete Episode" Click="Delete_Episode" />
-            <MenuFlyoutItem Text="Copy Episode to Player" Click="Copy_Single_File_to_MP3" />
+            <MenuFlyoutItem Text="Delete Episode" Click="Delete_Episode">
+                <MenuFlyoutItem.Icon>
+                    <FontIcon Glyph="&#xE74D;" />
+                </MenuFlyoutItem.Icon>
+            </MenuFlyoutItem>
+            <MenuFlyoutItem Text="Copy to Device" Click="Copy_Single_File_to_MP3">
+                <MenuFlyoutItem.Icon>
+                    <FontIcon Glyph="&#xE8C8;" />
+                </MenuFlyoutItem.Icon>
+            </MenuFlyoutItem>
         </MenuFlyout>
 
+        <!-- Episode Item Template -->
+        <DataTemplate x:Key="EpisodeItemTemplate">
+            <Grid Padding="8,12" ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Border Width="4" CornerRadius="2" Background="{StaticResource AccentBrush}" />
+                <StackPanel Grid.Column="1" Spacing="4">
+                    <TextBlock Text="{Binding Title}"
+                               FontWeight="SemiBold"
+                               TextWrapping="Wrap"
+                               MaxLines="2"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding Date}"
+                               FontSize="12"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+            </Grid>
+        </DataTemplate>
+
+        <!-- Downloaded Episode Template -->
+        <DataTemplate x:Key="DownloadedEpisodeTemplate">
+            <Grid Padding="12,10" ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <FontIcon Glyph="&#xE8D6;" FontSize="16" Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1"
+                           Text="{Binding}"
+                           VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis" />
+                <FontIcon Grid.Column="2" Glyph="&#xE768;" FontSize="14"
+                          Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                          VerticalAlignment="Center" />
+            </Grid>
+        </DataTemplate>
     </Page.Resources>
 
-
-
-    <Grid >
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="200" />
-            <ColumnDefinition Width="*" MinWidth="350"/>
-            <ColumnDefinition Width="320" />
-        </Grid.ColumnDefinitions>
+    <Grid Padding="24,16,24,24" RowSpacing="16">
         <Grid.RowDefinitions>
-            <RowDefinition Height="60" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
-
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <CommandBar Grid.Row="0" Background="Transparent" IsOpen="False" DefaultLabelPosition="Right"  Grid.ColumnSpan="3" HorizontalAlignment="Stretch" Margin="0,0,10,0" VerticalAlignment="Top">
-            <CommandBar.Content>
-                <StackPanel Orientation="Horizontal"   >
+        <!-- Header / Command Bar -->
+        <Grid Grid.Row="0" ColumnSpacing="16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
 
-                    <TextBlock Text="" x:Name="StatusCommand" Margin="20,10,20,0" MaxWidth="400"></TextBlock>
-                </StackPanel>
-            </CommandBar.Content>
-            <AppBarButton Icon="Accept" Label="DebugMe" Click="DebugMe_Click"/>
-            <AppBarButton Icon="Add" Label="Add a New Show" Click="Add_New_Show"/>
-            <AppBarButton Icon="Copy" Label="Copy Downloaded to Player" Click="Copy_Files_to_MP3"/>
-            <AppBarButton Icon="Delete" Label="Clear Downloaded Episodes" Click="Clear_Cache_Button_Click"/>
-            <AppBarButton Icon="MapDrive" Label="Choose Player Folder" Click="Choose_Player_Folder" />
+            <!-- Status Area -->
+            <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                <FontIcon Glyph="&#xE767;" FontSize="24" Foreground="{StaticResource AccentBrush}" />
+                <TextBlock Text="PodBlaster" FontSize="24" FontWeight="SemiBold" />
+                <ProgressRing x:Name="ProgressUnderway" IsActive="False" Width="20" Height="20" Visibility="Collapsed" />
+                <TextBlock x:Name="StatusCommand"
+                           Text="Ready"
+                           VerticalAlignment="Center"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
 
-        </CommandBar>
-        <ProgressBar Visibility="Collapsed" Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="2" IsIndeterminate="True" Margin="0,26,0,0" x:Name="ProgressUnderway"></ProgressBar>
-        <Image  Canvas.ZIndex="2" Grid.Row="1" Grid.Column="1" x:Name="Background_Episodes_Image" Opacity="0" ImageOpened="Background_Episodes_Image_ImageOpened" Margin="0,0,0,105"/>
-        <TextBox Grid.Row="1" Grid.Column ="0" x:Name="Shows"  FontSize="22" FontWeight="Bold" BorderThickness="0" Text="Your Shows" IsReadOnly="True" Height="40" VerticalAlignment="Top">
+            <!-- Action Buttons -->
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                <Button Click="Add_New_Show" ToolTipService.ToolTip="Add Podcast">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE710;" FontSize="14" />
+                        <TextBlock Text="Add Show" />
+                    </StackPanel>
+                </Button>
+                <Button Click="Copy_Files_to_MP3" ToolTipService.ToolTip="Copy all to device">
+                    <FontIcon Glyph="&#xE8C8;" FontSize="14" />
+                </Button>
+                <Button Click="Clear_Cache_Button_Click" ToolTipService.ToolTip="Clear downloads">
+                    <FontIcon Glyph="&#xE74D;" FontSize="14" />
+                </Button>
+                <Button Click="Choose_Player_Folder" ToolTipService.ToolTip="Choose device folder">
+                    <FontIcon Glyph="&#xE8B7;" FontSize="14" />
+                </Button>
+            </StackPanel>
+        </Grid>
 
-        </TextBox>
+        <!-- Main Content Area -->
+        <Grid Grid.Row="1" ColumnSpacing="16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="280" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="320" />
+            </Grid.ColumnDefinitions>
 
-        <ListView Margin="0,48,0,0" 
-                  CanReorderItems="true" 
-                  Grid.Column ="0" Grid.Row="1" 
-                  AllowDrop="true"
-                  DragOver="PodList_Drop"
-                  Drop="PodList_Drop"
-                  DragItemsCompleted="PodList_DragItemsCompleted"
-                  DragEnter="PodList_DragEnter"
-                  DropCompleted="PodList_DropCompleted"
-                  SelectionMode="Single" x:Name="PodList" 
-                  IsItemClickEnabled="True" ItemClick="PodList_ItemClick" 
-                  HorizontalAlignment="Left"  VerticalAlignment="Top" 
-                  ShowsScrollingPlaceholders="true" ReorderMode="Enabled" 
-                  IsRightTapEnabled="True"
-                  RightTapped="TextBlock_RightTapped"
-                  Width="190">
+            <!-- Left Panel: Podcasts List -->
+            <Border Style="{StaticResource CardStyle}">
+                <Grid RowSpacing="12">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
 
-            <ListView.ItemTemplate>
-                <DataTemplate>
-                    <TextBlock Text="{Binding stationName}" Drop="PodList_Drop"
-                  TextWrapping="Wrap"
-                  DragEnter="PodList_DragEnter"
-                  DropCompleted="PodList_DropCompleted"
-                               />
-                </DataTemplate>
-            </ListView.ItemTemplate>
-        </ListView>
-        <Border BorderThickness="1" x:Name="PosterBorder" BorderBrush="white" Grid.Column="1" Grid.Row="1" Width="60" Height="60" HorizontalAlignment="Left" VerticalAlignment="top" Canvas.ZIndex="100">
-            <Image Grid.Column="1" Grid.Row="1" Height="60" Margin="0,0,0,0" HorizontalAlignment="Left" VerticalAlignment="top" x:Name="Podcast_PosterImage" Width="60" Canvas.ZIndex="100" />
+                    <TextBlock Text="YOUR SHOWS" Style="{StaticResource SectionHeaderStyle}" />
+
+                    <ListView Grid.Row="1"
+                              x:Name="PodList"
+                              SelectionMode="Single"
+                              IsItemClickEnabled="True"
+                              ItemClick="PodList_ItemClick"
+                              CanReorderItems="True"
+                              AllowDrop="True"
+                              ReorderMode="Enabled"
+                              DragOver="PodList_Drop"
+                              Drop="PodList_Drop"
+                              DragItemsCompleted="PodList_DragItemsCompleted"
+                              DragEnter="PodList_DragEnter"
+                              DropCompleted="PodList_DropCompleted"
+                              RightTapped="TextBlock_RightTapped"
+                              ItemContainerStyle="{StaticResource ModernListViewItemStyle}">
+                        <ListView.ItemTemplate>
+                            <DataTemplate>
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Width="36" Height="36" CornerRadius="6"
+                                            Background="{StaticResource AccentBrushLight}">
+                                        <FontIcon Glyph="&#xE774;" FontSize="16"
+                                                  Foreground="White"
+                                                  HorizontalAlignment="Center"
+                                                  VerticalAlignment="Center" />
+                                    </Border>
+                                    <TextBlock Grid.Column="1"
+                                               Text="{Binding stationName}"
+                                               VerticalAlignment="Center"
+                                               TextWrapping="NoWrap"
+                                               TextTrimming="CharacterEllipsis" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                </Grid>
+            </Border>
+
+            <!-- Center Panel: Episodes -->
+            <Border Grid.Column="1" Style="{StaticResource CardStyle}">
+                <Grid RowSpacing="16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Podcast Header -->
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <Border x:Name="PosterBorder"
+                                Width="80" Height="80"
+                                CornerRadius="12"
+                                Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
+                            <Image x:Name="Podcast_PosterImage" Stretch="UniformToFill" />
+                        </Border>
+
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
+                            <TextBlock x:Name="PodcastHeader"
+                                       Text="Select a podcast"
+                                       FontSize="20"
+                                       FontWeight="SemiBold"
+                                       TextWrapping="NoWrap"
+                                       TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="EPISODES"
+                                       Style="{StaticResource SectionHeaderStyle}"
+                                       Margin="0" />
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Episodes List -->
+                    <ListView Grid.Row="1"
+                              x:Name="Episode_List"
+                              SelectionMode="None"
+                              IsItemClickEnabled="True"
+                              ItemClick="Episode_List_ItemClick"
+                              ItemContainerStyle="{StaticResource ModernListViewItemStyle}">
+                    </ListView>
+
+                    <!-- Background Image (subtle) -->
+                    <Image x:Name="Background_Episodes_Image"
+                           Grid.RowSpan="2"
+                           Opacity="0.05"
+                           Stretch="UniformToFill"
+                           ImageOpened="Background_Episodes_Image_ImageOpened" />
+                </Grid>
+            </Border>
+
+            <!-- Right Panel: Downloads & Player -->
+            <Grid Grid.Column="2" RowSpacing="16">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- Downloaded Episodes -->
+                <Border Style="{StaticResource CardStyle}">
+                    <Grid RowSpacing="12">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <TextBlock Text="DOWNLOADED" Style="{StaticResource SectionHeaderStyle}" />
+
+                        <ListView Grid.Row="1"
+                                  x:Name="Downloaded_Episodes"
+                                  SelectionMode="Single"
+                                  IsItemClickEnabled="True"
+                                  SelectionChanged="Downloaded_Episodes_ButtonClick"
+                                  RightTapped="Downloaded_Episodes_RightTapped"
+                                  ItemContainerStyle="{StaticResource ModernListViewItemStyle}">
+                        </ListView>
+                    </Grid>
+                </Border>
+
+                <!-- Now Playing -->
+                <Border Grid.Row="1" Style="{StaticResource CardStyle}" Padding="12">
+                    <Grid RowSpacing="8">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <TextBlock Text="NOW PLAYING" Style="{StaticResource SectionHeaderStyle}" Margin="0" />
+
+                        <MediaPlayerElement Grid.Row="1"
+                                            x:Name="Podcast_Player_Element"
+                                            AutoPlay="True"
+                                            AreTransportControlsEnabled="True"
+                                            MinHeight="80">
+                            <MediaPlayerElement.TransportControls>
+                                <MediaTransportControls IsCompact="True"
+                                                        IsZoomButtonVisible="False"
+                                                        IsZoomEnabled="False" />
+                            </MediaPlayerElement.TransportControls>
+                        </MediaPlayerElement>
+                    </Grid>
+                </Border>
+            </Grid>
+        </Grid>
+
+        <!-- Footer Status -->
+        <Border Grid.Row="2"
+                Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                CornerRadius="6"
+                Padding="12,8">
+            <TextBlock x:Name="FooterStatus"
+                       Text="Drag podcasts to reorder • Right-click for options"
+                       FontSize="12"
+                       Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                       HorizontalAlignment="Center" />
         </Border>
-
-        <TextBox x:Name="PodcastHeader" Grid.Column ="1" Grid.Row="1" FontSize="22" FontWeight="Bold" BorderThickness="0"  HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Margin="65,25,0,0" IsReadOnly="True" />
-        <ListView MinWidth="300" Grid.Row="1" Grid.Column ="1" SelectionMode = "None" IsItemClickEnabled = "True" x:Name="Episode_List" ShowsScrollingPlaceholders="True"  Height="auto"  ItemClick="Episode_List_ItemClick" Canvas.ZIndex="3" Margin="0,65,0,0" />
-
-        
-
-        <TextBox Grid.Row="1" Grid.Column ="2" x:Name="Downloaded_Header"  FontSize="22" FontWeight="Bold" BorderThickness="0" Text="Downloaded Episodes" IsReadOnly="True" />
-        <ListView Grid.Row="1" Grid.Column ="2"  IsItemClickEnabled = "True" 
-                  Height="auto" ShowsScrollingPlaceholders="True" Width="auto" 
-                  
-                  x:Name="Downloaded_Episodes"  HorizontalAlignment="Stretch" 
-                  Margin="0,48,0,105" VerticalAlignment="Stretch" FontFamily="Segoe UI" 
-                  SelectionChanged="Downloaded_Episodes_ButtonClick" RightTapped="Downloaded_Episodes_RightTapped"
-                  HorizontalContentAlignment="Stretch" />
-        <MediaPlayerElement AutoPlay="True" Grid.Row="2" Grid.Column="2" x:Name="Podcast_Player_Element" AreTransportControlsEnabled="True" VerticalAlignment="bottom" Height="100" Canvas.ZIndex="4"/>
-
-
-
     </Grid>
 </Page>
