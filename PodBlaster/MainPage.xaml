@@ -226,6 +226,7 @@
                            Grid.RowSpan="2"
                            Opacity="0.05"
                            Stretch="UniformToFill"
+                           IsHitTestVisible="False"
                            ImageOpened="Background_Episodes_Image_ImageOpened" />
                 </Grid>
             </Border>
