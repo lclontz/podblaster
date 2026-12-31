@@ -220,13 +220,31 @@ public sealed partial class MainPage : Page
         }
     }
 
-    private static readonly HttpClient _httpClient = new HttpClient();
+    private static readonly HttpClient _httpClient = CreateHttpClient();
+
+    private static HttpClient CreateHttpClient()
+    {
+        var handler = new HttpClientHandler
+        {
+            AutomaticDecompression = System.Net.DecompressionMethods.All,
+            AllowAutoRedirect = true,
+            MaxAutomaticRedirections = 10
+        };
+
+        var client = new HttpClient(handler);
+        client.DefaultRequestHeaders.Add("User-Agent", "PodBlaster/2.0 (Windows)");
+        client.DefaultRequestHeaders.Add("Accept", "*/*");
+        client.Timeout = TimeSpan.FromMinutes(30);
+
+        return client;
+    }
 
     private async Task HttpDownloadAsync(string stationURL, string episodeNameString, string showName)
     {
         Uri uri = new Uri(stationURL);
         string fileName = Path.GetFileName(uri.LocalPath);
-        if (string.IsNullOrEmpty(fileName)) fileName = "episode.mp3";
+        if (string.IsNullOrEmpty(fileName) || !fileName.Contains('.'))
+            fileName = "episode.mp3";
 
         StorageFolder podBlasterFolder = await KnownFolders.MusicLibrary.GetFolderAsync(@"PodBlaster\Downloads");
 
@@ -237,19 +255,39 @@ public sealed partial class MainPage : Page
 
         try
         {
-            // Download using HttpClient
+            // Download using HttpClient with proper streaming
             using var response = await _httpClient.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead);
             response.EnsureSuccessStatusCode();
+
+            var totalBytes = response.Content.Headers.ContentLength ?? -1;
 
             using var contentStream = await response.Content.ReadAsStreamAsync();
             using var fileStream = await destinationFile.OpenStreamForWriteAsync();
 
-            await contentStream.CopyToAsync(fileStream);
+            var buffer = new byte[81920]; // 80KB buffer
+            long totalRead = 0;
+            int bytesRead;
+
+            while ((bytesRead = await contentStream.ReadAsync(buffer, 0, buffer.Length)) > 0)
+            {
+                await fileStream.WriteAsync(buffer, 0, bytesRead);
+                totalRead += bytesRead;
+
+                // Update progress if we know the total size
+                if (totalBytes > 0)
+                {
+                    var percent = (int)(totalRead * 100 / totalBytes);
+                    StatusCommand.Text = $"Downloading... {percent}%";
+                }
+            }
+
+            await fileStream.FlushAsync();
         }
         catch (Exception ex)
         {
             await CompleteDownloading(fileName);
             StatusCommand.Text = $"Download failed: {ex.Message}";
+            try { await destinationFile.DeleteAsync(); } catch { }
             return;
         }
 
