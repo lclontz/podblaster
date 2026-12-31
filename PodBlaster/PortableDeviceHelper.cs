@@ -55,18 +55,18 @@ public static class PortableDeviceHelper
         return "Portable Device";
     }
 
-    public static async Task<StorageFolder?> GetDeviceStorageAsync(PortableDevice device)
+    public static Task<StorageFolder?> GetDeviceStorageAsync(PortableDevice device)
     {
         try
         {
             // Get the root storage folder for the MTP device
             var storageFolder = StorageDevice.FromId(device.Id);
-            return storageFolder;
+            return Task.FromResult<StorageFolder?>(storageFolder);
         }
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"Error accessing device storage: {ex.Message}");
-            return null;
+            return Task.FromResult<StorageFolder?>(null);
         }
     }
 

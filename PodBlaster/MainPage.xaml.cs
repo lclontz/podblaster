@@ -229,15 +229,9 @@ public sealed partial class MainPage : Page
             {
                 return link.Uri;
             }
-
-            // Check for enclosure relationship
-            if (link.RelationshipType?.Equals("enclosure", StringComparison.OrdinalIgnoreCase) == true)
-            {
-                return link.Uri;
-            }
         }
 
-        // Fallback: look for URLs ending in common audio extensions
+        // Second: look for URLs ending in common audio extensions
         foreach (var link in item.Links)
         {
             var path = link.Uri?.AbsolutePath?.ToLowerInvariant() ?? "";
@@ -247,6 +241,12 @@ public sealed partial class MainPage : Page
             {
                 return link.Uri;
             }
+        }
+
+        // Fallback: return last link (original behavior)
+        if (item.Links.Count > 0)
+        {
+            return item.Links.Last().Uri;
         }
 
         return null;
