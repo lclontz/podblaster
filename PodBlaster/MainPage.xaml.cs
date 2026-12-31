@@ -462,17 +462,12 @@ public sealed partial class MainPage : Page
 
         if (result != ContentDialogResult.Primary) return;
 
-        var roamingSettings = Windows.Storage.ApplicationData.Current.RoamingSettings;
-
-        var feedName = roamingSettings.Values["newFeedName"];
-        var rssUrl = roamingSettings.Values["newRSSName"];
-
-        if (feedName == null || rssUrl == null) return;
+        if (string.IsNullOrEmpty(dialog.FeedName) || string.IsNullOrEmpty(dialog.RssUrl)) return;
 
         Podcast createPodcast = new Podcast
         {
-            stationName = feedName.ToString() ?? "",
-            stationURL = rssUrl.ToString() ?? ""
+            stationName = dialog.FeedName,
+            stationURL = dialog.RssUrl
         };
 
         PodList.Items.Add(createPodcast);

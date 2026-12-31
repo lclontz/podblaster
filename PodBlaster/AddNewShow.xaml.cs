@@ -4,6 +4,9 @@ namespace PodBlaster;
 
 public sealed partial class AddNewShow : ContentDialog
 {
+    public string FeedName { get; private set; } = string.Empty;
+    public string RssUrl { get; private set; } = string.Empty;
+
     public AddNewShow()
     {
         this.InitializeComponent();
@@ -11,9 +14,14 @@ public sealed partial class AddNewShow : ContentDialog
 
     private void ContentDialog_PrimaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
     {
-        var roamingSettings = Windows.Storage.ApplicationData.Current.RoamingSettings;
-        roamingSettings.Values["newFeedName"] = NewFeedName.Text;
-        roamingSettings.Values["newRSSName"] = NewRSSName.Text;
+        FeedName = NewFeedName.Text.Trim();
+        RssUrl = NewRSSName.Text.Trim();
+
+        // Validate input
+        if (string.IsNullOrEmpty(FeedName) || string.IsNullOrEmpty(RssUrl))
+        {
+            args.Cancel = true;
+        }
     }
 
     private void ContentDialog_SecondaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
