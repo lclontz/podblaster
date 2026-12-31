@@ -199,25 +199,57 @@ public sealed partial class MainPage : Page
         {
             SyndicationItem item = feed.Items[i];
 
+            // Find the enclosure (actual audio file) URL
+            var enclosureUrl = GetEnclosureUrl(item);
+            if (enclosureUrl == null) continue; // Skip items without audio
+
             TextBlock textBox = new TextBlock();
             textBox.TextWrapping = TextWrapping.Wrap;
 
             string formattedDate = item.PublishedDate.ToLocalTime().ToString("yyyy-MM-dd");
             textBox.Text = formattedDate + ": " + item.Title?.Text;
 
-            if (item.Links.Count > 0)
-            {
-                Hyperlink hyperlink = new Hyperlink();
-                SyndicationLink rssLink = item.Links.Last();
-
-                string rssLinkToUse = $"{rssLink.Uri.Scheme}://{rssLink.Uri.Authority}{rssLink.Uri.AbsolutePath}";
-
-                hyperlink.NavigateUri = new Uri(rssLinkToUse);
-                textBox.Inlines.Add(hyperlink);
-            }
+            Hyperlink hyperlink = new Hyperlink();
+            hyperlink.NavigateUri = enclosureUrl;
+            textBox.Inlines.Add(hyperlink);
 
             Episode_List.Items.Add(textBox);
         }
+    }
+
+    private static Uri? GetEnclosureUrl(SyndicationItem item)
+    {
+        // First, look for links with audio media type (the enclosure)
+        foreach (var link in item.Links)
+        {
+            // Check for audio media types
+            if (!string.IsNullOrEmpty(link.MediaType) &&
+                (link.MediaType.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) ||
+                 link.MediaType.Equals("application/octet-stream", StringComparison.OrdinalIgnoreCase)))
+            {
+                return link.Uri;
+            }
+
+            // Check for enclosure relationship
+            if (link.RelationshipType?.Equals("enclosure", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                return link.Uri;
+            }
+        }
+
+        // Fallback: look for URLs ending in common audio extensions
+        foreach (var link in item.Links)
+        {
+            var path = link.Uri?.AbsolutePath?.ToLowerInvariant() ?? "";
+            if (path.EndsWith(".mp3") || path.EndsWith(".m4a") ||
+                path.EndsWith(".aac") || path.EndsWith(".ogg") ||
+                path.EndsWith(".wav"))
+            {
+                return link.Uri;
+            }
+        }
+
+        return null;
     }
 
     private static readonly HttpClient _httpClient = CreateHttpClient();
