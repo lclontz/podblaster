@@ -1,4 +1,5 @@
 ﻿using System.Collections.ObjectModel;
+using System.Net.Http;
 using System.Xml;
 using System.Xml.Linq;
 using Microsoft.UI.Xaml;
@@ -9,7 +10,6 @@ using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Xaml.Navigation;
 using Windows.Media.Core;
-using Windows.Networking.BackgroundTransfer;
 using Windows.Storage;
 using Windows.Storage.AccessCache;
 using Windows.Storage.Pickers;
@@ -220,21 +220,40 @@ public sealed partial class MainPage : Page
         }
     }
 
+    private static readonly HttpClient _httpClient = new HttpClient();
+
     private async Task HttpDownloadAsync(string stationURL, string episodeNameString, string showName)
     {
         Uri uri = new Uri(stationURL);
+        string fileName = Path.GetFileName(uri.LocalPath);
+        if (string.IsNullOrEmpty(fileName)) fileName = "episode.mp3";
 
         StorageFolder podBlasterFolder = await KnownFolders.MusicLibrary.GetFolderAsync(@"PodBlaster\Downloads");
 
         StorageFile destinationFile = await podBlasterFolder.CreateFileAsync(
-            "_temp_" + Path.GetFileName(uri.ToString()), CreationCollisionOption.ReplaceExisting);
+            "_temp_" + fileName, CreationCollisionOption.ReplaceExisting);
 
-        BackgroundDownloader downloader = new BackgroundDownloader();
-        DownloadOperation download = downloader.CreateDownload(uri, destinationFile);
+        await Add_Another_Download(fileName);
 
-        await Add_Another_Download(Path.GetFileName(uri.ToString()));
-        await download.StartAsync();
-        await CompleteDownloading(Path.GetFileName(uri.ToString()));
+        try
+        {
+            // Download using HttpClient
+            using var response = await _httpClient.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead);
+            response.EnsureSuccessStatusCode();
+
+            using var contentStream = await response.Content.ReadAsStreamAsync();
+            using var fileStream = await destinationFile.OpenStreamForWriteAsync();
+
+            await contentStream.CopyToAsync(fileStream);
+        }
+        catch (Exception ex)
+        {
+            await CompleteDownloading(fileName);
+            StatusCommand.Text = $"Download failed: {ex.Message}";
+            return;
+        }
+
+        await CompleteDownloading(fileName);
 
         showName = showName.Replace("'", "").Replace(":", " - ");
         episodeNameString = episodeNameString.Replace("'", "").Replace(":", " - ");
