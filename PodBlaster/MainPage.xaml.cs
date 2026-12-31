@@ -25,7 +25,6 @@ public sealed partial class MainPage : Page
     public ObservableCollection<Podcast_Episode> Episodes { get; private set; } = new();
 
     private int _currentlyDownloading = 0;
-    private StorageFolder? _playerTargetFolder;
 
     public MainPage()
     {
@@ -296,33 +295,71 @@ public sealed partial class MainPage : Page
 
     private async void Copy_Files_to_MP3(object sender, RoutedEventArgs e)
     {
-        FolderPicker picker = new FolderPicker();
-        picker.ViewMode = PickerViewMode.List;
-        picker.SuggestedStartLocation = PickerLocationId.ComputerFolder;
-        picker.FileTypeFilter.Add("*");
+        // Show device picker dialog
+        var devicePicker = new DevicePickerDialog();
+        devicePicker.XamlRoot = this.XamlRoot;
 
-        InitializeWithWindow(picker);
-        StorageFolder? podcastFolder = await picker.PickSingleFolderAsync();
+        var result = await devicePicker.ShowAsync();
 
-        if (podcastFolder == null) return;
+        StorageFolder? targetFolder = null;
+        string deviceName = "device";
 
-        StorageApplicationPermissions.MostRecentlyUsedList.Add(podcastFolder, "recentPodBlastFolder");
-        StorageApplicationPermissions.FutureAccessList.Add(podcastFolder);
+        if (result == ContentDialogResult.Primary && devicePicker.SelectedFolder != null)
+        {
+            // User selected an MTP device
+            targetFolder = devicePicker.SelectedFolder;
+            deviceName = devicePicker.SelectedDevice?.Name ?? "device";
+        }
+        else if (devicePicker.UseFolderPicker && devicePicker.SelectedFolder != null)
+        {
+            // User used folder picker
+            targetFolder = devicePicker.SelectedFolder;
+            deviceName = targetFolder.Name;
+            StorageApplicationPermissions.FutureAccessList.Add(targetFolder);
+        }
+        else
+        {
+            return; // User cancelled
+        }
 
         StorageFolder podBlasterFolder = await KnownFolders.MusicLibrary.GetFolderAsync(@"Podblaster\Downloads");
         IReadOnlyList<StorageFile> fileListToCopy = await podBlasterFolder.GetFilesAsync();
 
+        if (fileListToCopy.Count == 0)
+        {
+            StatusCommand.Text = "No files to copy";
+            return;
+        }
+
         ProgressUnderway.Visibility = Visibility.Visible;
         ProgressUnderway.IsActive = true;
-        StatusCommand.Text = "Copying files...";
+
+        int copied = 0;
+        int total = fileListToCopy.Count;
 
         foreach (var file in fileListToCopy)
         {
-            StorageFile destFile = await podcastFolder.CreateFileAsync(file.Name, CreationCollisionOption.ReplaceExisting);
-            await file.CopyAndReplaceAsync(destFile);
+            StatusCommand.Text = $"Copying {++copied}/{total} to {deviceName}...";
+
+            // Use chunked copy for better MTP compatibility
+            bool success = await PortableDeviceHelper.CopyFileToDeviceAsync(file, targetFolder);
+            if (!success)
+            {
+                // Fallback to standard copy
+                try
+                {
+                    var destFile = await targetFolder.CreateFileAsync(file.Name, CreationCollisionOption.ReplaceExisting);
+                    await file.CopyAndReplaceAsync(destFile);
+                }
+                catch (Exception ex)
+                {
+                    StatusCommand.Text = $"Error copying {file.Name}: {ex.Message}";
+                    await Task.Delay(2000);
+                }
+            }
         }
 
-        StatusCommand.Text = "Files copied successfully";
+        StatusCommand.Text = $"Copied {total} files to {deviceName}";
         ProgressUnderway.Visibility = Visibility.Collapsed;
         ProgressUnderway.IsActive = false;
     }
@@ -341,22 +378,6 @@ public sealed partial class MainPage : Page
         StatusCommand.Text = "Downloads cleared";
     }
 
-    private async void Choose_Player_Folder(object sender, RoutedEventArgs e)
-    {
-        FolderPicker picker = new FolderPicker();
-        picker.ViewMode = PickerViewMode.List;
-        picker.SuggestedStartLocation = PickerLocationId.ComputerFolder;
-        picker.FileTypeFilter.Add("*");
-
-        InitializeWithWindow(picker);
-        _playerTargetFolder = await picker.PickSingleFolderAsync();
-
-        if (_playerTargetFolder != null)
-        {
-            StorageApplicationPermissions.FutureAccessList.Add(_playerTargetFolder);
-            StatusCommand.Text = $"Player folder: {_playerTargetFolder.Name}";
-        }
-    }
 
     private async void Episode_List_ItemClick(object sender, ItemClickEventArgs e)
     {
@@ -557,20 +578,49 @@ public sealed partial class MainPage : Page
         StorageFolder podBlasterFolder = await KnownFolders.MusicLibrary.GetFolderAsync(@"Podblaster\Downloads");
         StorageFile fileToCopy = await podBlasterFolder.GetFileAsync(listItem);
 
-        FolderPicker picker = new FolderPicker();
-        picker.SuggestedStartLocation = PickerLocationId.ComputerFolder;
-        picker.FileTypeFilter.Add("*");
+        // Show device picker dialog
+        var devicePicker = new DevicePickerDialog();
+        devicePicker.XamlRoot = this.XamlRoot;
 
-        InitializeWithWindow(picker);
-        StorageFolder? podcastFolder = await picker.PickSingleFolderAsync();
-        if (podcastFolder == null) return;
+        var result = await devicePicker.ShowAsync();
 
-        StatusCommand.Text = "Copying...";
+        StorageFolder? targetFolder = null;
+        string deviceName = "device";
 
-        StorageFile destinationFile = await podcastFolder.CreateFileAsync(fileToCopy.Name, CreationCollisionOption.ReplaceExisting);
-        await fileToCopy.CopyAndReplaceAsync(destinationFile);
+        if (result == ContentDialogResult.Primary && devicePicker.SelectedFolder != null)
+        {
+            targetFolder = devicePicker.SelectedFolder;
+            deviceName = devicePicker.SelectedDevice?.Name ?? "device";
+        }
+        else if (devicePicker.UseFolderPicker && devicePicker.SelectedFolder != null)
+        {
+            targetFolder = devicePicker.SelectedFolder;
+            deviceName = targetFolder.Name;
+        }
+        else
+        {
+            return;
+        }
 
-        StatusCommand.Text = "File copied successfully";
+        StatusCommand.Text = $"Copying to {deviceName}...";
+        ProgressUnderway.Visibility = Visibility.Visible;
+        ProgressUnderway.IsActive = true;
+
+        bool success = await PortableDeviceHelper.CopyFileToDeviceAsync(fileToCopy, targetFolder);
+        if (!success)
+        {
+            try
+            {
+                var destFile = await targetFolder.CreateFileAsync(fileToCopy.Name, CreationCollisionOption.ReplaceExisting);
+                await fileToCopy.CopyAndReplaceAsync(destFile);
+                success = true;
+            }
+            catch { }
+        }
+
+        ProgressUnderway.Visibility = Visibility.Collapsed;
+        ProgressUnderway.IsActive = false;
+        StatusCommand.Text = success ? $"Copied to {deviceName}" : "Copy failed";
     }
 
     private void Downloaded_Episodes_RightTapped(object sender, RightTappedRoutedEventArgs e)
