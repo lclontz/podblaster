@@ -219,10 +219,18 @@ public sealed partial class MainPage : Page
 
     private static Uri? GetEnclosureUrl(SyndicationItem item)
     {
-        // First, look for links with audio media type (the enclosure)
+        // First, look for enclosure relationship (the actual audio file)
         foreach (var link in item.Links)
         {
-            // Check for audio media types
+            if (link.Relationship?.Equals("enclosure", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                return link.Uri;
+            }
+        }
+
+        // Second, look for links with audio media type
+        foreach (var link in item.Links)
+        {
             if (!string.IsNullOrEmpty(link.MediaType) &&
                 (link.MediaType.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) ||
                  link.MediaType.Equals("application/octet-stream", StringComparison.OrdinalIgnoreCase)))
@@ -231,7 +239,7 @@ public sealed partial class MainPage : Page
             }
         }
 
-        // Second: look for URLs ending in common audio extensions
+        // Third: look for URLs ending in common audio extensions
         foreach (var link in item.Links)
         {
             var path = link.Uri?.AbsolutePath?.ToLowerInvariant() ?? "";
