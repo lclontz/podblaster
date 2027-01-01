@@ -129,6 +129,42 @@ public static class PortableDeviceHelper
         return null;
     }
 
+    public static async Task<StorageFolder?> RefreshDeviceFolderAsync(PortableDevice device, string relativePath)
+    {
+        // Re-obtain fresh references to avoid stale MTP connections
+        var deviceRoot = await GetDeviceStorageAsync(device);
+        if (deviceRoot == null)
+        {
+            System.Diagnostics.Debug.WriteLine("Failed to refresh device connection");
+            return null;
+        }
+
+        if (string.IsNullOrEmpty(relativePath))
+        {
+            return deviceRoot;
+        }
+
+        // Navigate to the relative path
+        try
+        {
+            var pathParts = relativePath.Replace('/', '\\').Split('\\', StringSplitOptions.RemoveEmptyEntries);
+            StorageFolder current = deviceRoot;
+
+            foreach (var part in pathParts)
+            {
+                current = await current.GetFolderAsync(part);
+            }
+
+            System.Diagnostics.Debug.WriteLine($"Refreshed folder: {current.Path}");
+            return current;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Failed to navigate to path '{relativePath}': {ex.Message}");
+            return deviceRoot; // Fall back to root
+        }
+    }
+
     public static async Task<StorageFolder?> GetOrCreatePodcastsFolderAsync(StorageFolder deviceRoot, string preferredPath = "")
     {
         try

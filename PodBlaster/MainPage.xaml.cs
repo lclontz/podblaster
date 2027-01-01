@@ -427,11 +427,25 @@ public sealed partial class MainPage : Page
         StorageFolder? targetFolder = null;
         string deviceName = "device";
 
+        PortableDevice? mtpDevice = null;
+        string? mtpFolderPath = null;
+
         if (result == ContentDialogResult.Primary && devicePicker.SelectedFolder != null)
         {
-            // User selected an MTP device
-            targetFolder = devicePicker.SelectedFolder;
-            deviceName = devicePicker.SelectedDevice?.Name ?? "device";
+            // User selected an MTP device - store info for refresh
+            mtpDevice = devicePicker.SelectedDevice;
+            mtpFolderPath = devicePicker.SelectedFolderPath;
+            deviceName = mtpDevice?.Name ?? "device";
+
+            // Get fresh folder reference right before copying
+            if (mtpDevice != null)
+            {
+                targetFolder = await PortableDeviceHelper.RefreshDeviceFolderAsync(mtpDevice, mtpFolderPath ?? "");
+            }
+            else
+            {
+                targetFolder = devicePicker.SelectedFolder;
+            }
         }
         else if (devicePicker.UseFolderPicker && devicePicker.SelectedFolder != null)
         {
@@ -443,6 +457,12 @@ public sealed partial class MainPage : Page
         else
         {
             return; // User cancelled
+        }
+
+        if (targetFolder == null)
+        {
+            StatusCommand.Text = "Could not connect to device";
+            return;
         }
 
         StorageFolder podBlasterFolder = await KnownFolders.MusicLibrary.GetFolderAsync(@"Podblaster\Downloads");
@@ -460,7 +480,7 @@ public sealed partial class MainPage : Page
         int copied = 0;
         int failed = 0;
         int total = fileListToCopy.Count;
-        bool isMtpDevice = devicePicker.SelectedDevice != null;
+        bool isMtpDevice = mtpDevice != null;
 
         foreach (var file in fileListToCopy)
         {
@@ -468,14 +488,19 @@ public sealed partial class MainPage : Page
 
             bool success = false;
 
-            // For MTP devices, add delay between files to prevent connection issues
-            if (isMtpDevice && copied > 1)
+            // For MTP devices, refresh folder connection before each file
+            if (isMtpDevice && mtpDevice != null)
             {
-                await Task.Delay(500); // Half second delay between MTP transfers
+                await Task.Delay(500); // Delay between MTP transfers
+                var freshFolder = await PortableDeviceHelper.RefreshDeviceFolderAsync(mtpDevice, mtpFolderPath ?? "");
+                if (freshFolder != null)
+                {
+                    targetFolder = freshFolder;
+                }
             }
 
             // Try to copy with helper
-            success = await PortableDeviceHelper.CopyFileToDeviceAsync(file, targetFolder);
+            success = await PortableDeviceHelper.CopyFileToDeviceAsync(file, targetFolder!);
 
             if (!success)
             {

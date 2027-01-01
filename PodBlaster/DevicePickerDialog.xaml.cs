@@ -11,6 +11,7 @@ public sealed partial class DevicePickerDialog : ContentDialog
 {
     public PortableDevice? SelectedDevice { get; private set; }
     public StorageFolder? SelectedFolder { get; private set; }
+    public string? SelectedFolderPath { get; private set; } // Relative path for re-navigation
     public bool UseFolderPicker { get; private set; }
 
     private List<PortableDevice> _devices = new();
@@ -203,6 +204,16 @@ public sealed partial class DevicePickerDialog : ContentDialog
         {
             args.Cancel = true;
             return;
+        }
+
+        // Store relative path for re-navigation (MTP connections go stale)
+        if (_deviceRoot != null && SelectedFolder.Path.StartsWith(_deviceRoot.Path))
+        {
+            SelectedFolderPath = SelectedFolder.Path.Substring(_deviceRoot.Path.Length).TrimStart('\\', '/');
+        }
+        else
+        {
+            SelectedFolderPath = "";
         }
     }
 
