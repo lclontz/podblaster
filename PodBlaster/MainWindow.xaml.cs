@@ -20,6 +20,13 @@ public sealed partial class MainWindow : Window
         appWindow.Resize(new SizeInt32(1200, 800));
         appWindow.Title = "PodBlaster";
 
+        // Set window icon
+        var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico");
+        if (File.Exists(iconPath))
+        {
+            appWindow.SetIcon(iconPath);
+        }
+
         // Enable Mica backdrop
         if (Microsoft.UI.Composition.SystemBackdrops.MicaController.IsSupported())
         {
