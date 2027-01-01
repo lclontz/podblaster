@@ -401,13 +401,19 @@ public sealed partial class MainPage : Page
     {
         try
         {
-            using var stream = await destinationFile.OpenStreamForWriteAsync();
-            var tagFile = TagLib.File.Create(new StreamFileAbstraction(destinationFile.Name, stream, stream));
-            tagFile.Tag.Title = episodeNameString;
-            tagFile.Tag.Album = showName;
-            tagFile.Save();
+            // Use file path directly - works for unpackaged WinUI 3 apps
+            await Task.Run(() =>
+            {
+                using var tagFile = TagLib.File.Create(destinationFile.Path);
+                tagFile.Tag.Title = episodeNameString;
+                tagFile.Tag.Album = showName;
+                tagFile.Save();
+            });
         }
-        catch { }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"ID3 tag error: {ex.Message}");
+        }
     }
 
     private async void Copy_Files_to_MP3(object sender, RoutedEventArgs e)
@@ -798,22 +804,3 @@ public sealed partial class MainPage : Page
     }
 }
 
-// Helper class for TagLib
-public class StreamFileAbstraction : TagLib.File.IFileAbstraction
-{
-    public string Name { get; }
-    public Stream ReadStream { get; }
-    public Stream WriteStream { get; }
-
-    public StreamFileAbstraction(string name, Stream readStream, Stream writeStream)
-    {
-        Name = name;
-        ReadStream = readStream;
-        WriteStream = writeStream;
-    }
-
-    public void CloseStream(Stream stream)
-    {
-        stream?.Close();
-    }
-}
