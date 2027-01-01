@@ -211,7 +211,45 @@ public static class PortableDeviceHelper
 
     public static async Task<bool> CopyFileToDeviceAsync(StorageFile sourceFile, StorageFolder destinationFolder, IProgress<double>? progress = null)
     {
-        // Method 1: Try direct file copy (works for regular folders and some MTP devices)
+        // Clean up resources before copy to help MTP stability
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        await Task.Delay(100); // Small delay for MTP to stabilize
+
+        // Method 1: Try stream-based copy first (most reliable for MTP)
+        try
+        {
+            var destFile = await destinationFolder.CreateFileAsync(sourceFile.Name, CreationCollisionOption.ReplaceExisting);
+
+            // Use explicit using blocks to ensure proper disposal
+            using (var sourceStream = await sourceFile.OpenStreamForReadAsync())
+            using (var destStream = await destFile.OpenStreamForWriteAsync())
+            {
+                var buffer = new byte[16384]; // 16KB buffer - smaller is more reliable for MTP
+                long totalBytes = sourceStream.Length;
+                long bytesCopied = 0;
+                int bytesRead;
+
+                while ((bytesRead = await sourceStream.ReadAsync(buffer, 0, buffer.Length)) > 0)
+                {
+                    await destStream.WriteAsync(buffer, 0, bytesRead);
+                    await destStream.FlushAsync(); // Flush after each write for MTP
+                    bytesCopied += bytesRead;
+                    progress?.Report((double)bytesCopied / totalBytes * 100);
+                }
+
+                await destStream.FlushAsync();
+            }
+
+            System.Diagnostics.Debug.WriteLine($"Stream copy succeeded for {sourceFile.Name}");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Stream copy failed: {ex.Message}");
+        }
+
+        // Method 2: Try direct file copy
         try
         {
             var destFile = await destinationFolder.CreateFileAsync(sourceFile.Name, CreationCollisionOption.ReplaceExisting);
@@ -222,34 +260,6 @@ public static class PortableDeviceHelper
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"Direct copy failed: {ex.Message}");
-        }
-
-        // Method 2: Try stream-based copy (better for MTP compatibility)
-        try
-        {
-            var destFile = await destinationFolder.CreateFileAsync(sourceFile.Name, CreationCollisionOption.ReplaceExisting);
-
-            using var sourceStream = await sourceFile.OpenStreamForReadAsync();
-            using var destStream = await destFile.OpenStreamForWriteAsync();
-
-            var buffer = new byte[65536]; // 64KB buffer
-            long totalBytes = sourceStream.Length;
-            long bytesCopied = 0;
-            int bytesRead;
-
-            while ((bytesRead = await sourceStream.ReadAsync(buffer, 0, buffer.Length)) > 0)
-            {
-                await destStream.WriteAsync(buffer, 0, bytesRead);
-                bytesCopied += bytesRead;
-                progress?.Report((double)bytesCopied / totalBytes * 100);
-            }
-
-            System.Diagnostics.Debug.WriteLine($"Stream copy succeeded for {sourceFile.Name}");
-            return true;
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine($"Stream copy failed: {ex.Message}");
         }
 
         // Method 3: Try using temporary file and move (last resort)

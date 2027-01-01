@@ -458,33 +458,53 @@ public sealed partial class MainPage : Page
         ProgressUnderway.IsActive = true;
 
         int copied = 0;
+        int failed = 0;
         int total = fileListToCopy.Count;
+        bool isMtpDevice = devicePicker.SelectedDevice != null;
 
         foreach (var file in fileListToCopy)
         {
             StatusCommand.Text = $"Copying {++copied}/{total} to {deviceName}...";
 
-            // Use chunked copy for better MTP compatibility
-            bool success = await PortableDeviceHelper.CopyFileToDeviceAsync(file, targetFolder);
+            bool success = false;
+
+            // For MTP devices, add delay between files to prevent connection issues
+            if (isMtpDevice && copied > 1)
+            {
+                await Task.Delay(500); // Half second delay between MTP transfers
+            }
+
+            // Try to copy with helper
+            success = await PortableDeviceHelper.CopyFileToDeviceAsync(file, targetFolder);
+
             if (!success)
             {
-                // Fallback to standard copy
-                try
+                failed++;
+                System.Diagnostics.Debug.WriteLine($"Failed to copy: {file.Name}");
+
+                // For MTP, wait longer before next attempt
+                if (isMtpDevice)
                 {
-                    var destFile = await targetFolder.CreateFileAsync(file.Name, CreationCollisionOption.ReplaceExisting);
-                    await file.CopyAndReplaceAsync(destFile);
-                }
-                catch (Exception ex)
-                {
-                    StatusCommand.Text = $"Error copying {file.Name}: {ex.Message}";
-                    await Task.Delay(2000);
+                    await Task.Delay(1000);
                 }
             }
         }
 
-        StatusCommand.Text = $"Copied {total} files to {deviceName}";
         ProgressUnderway.Visibility = Visibility.Collapsed;
         ProgressUnderway.IsActive = false;
+
+        if (failed == 0)
+        {
+            StatusCommand.Text = $"Copied {total} files to {deviceName}";
+        }
+        else if (failed == total)
+        {
+            StatusCommand.Text = $"Copy failed - try using Windows Explorer to copy manually";
+        }
+        else
+        {
+            StatusCommand.Text = $"Copied {total - failed}/{total} files ({failed} failed)";
+        }
     }
 
     private async void Clear_Cache_Button_Click(object sender, RoutedEventArgs e)
