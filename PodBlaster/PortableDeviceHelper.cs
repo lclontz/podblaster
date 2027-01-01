@@ -217,6 +217,7 @@ public static class PortableDeviceHelper
         await Task.Delay(100); // Small delay for MTP to stabilize
 
         // Method 1: Try stream-based copy first (most reliable for MTP)
+        bool copyCompleted = false;
         try
         {
             var destFile = await destinationFolder.CreateFileAsync(sourceFile.Name, CreationCollisionOption.ReplaceExisting);
@@ -239,14 +240,24 @@ public static class PortableDeviceHelper
                 }
 
                 await destStream.FlushAsync();
-            }
 
-            System.Diagnostics.Debug.WriteLine($"Stream copy succeeded for {sourceFile.Name}");
-            return true;
+                // Mark as complete BEFORE stream disposal (MTP may throw during cleanup)
+                copyCompleted = (bytesCopied == totalBytes);
+            }
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"Stream copy failed: {ex.Message}");
+            // Only log as failure if we didn't complete the copy
+            if (!copyCompleted)
+            {
+                System.Diagnostics.Debug.WriteLine($"Stream copy failed: {ex.Message}");
+            }
+        }
+
+        if (copyCompleted)
+        {
+            System.Diagnostics.Debug.WriteLine($"Stream copy succeeded for {sourceFile.Name}");
+            return true;
         }
 
         // Method 2: Try direct file copy
