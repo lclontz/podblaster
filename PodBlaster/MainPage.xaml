@@ -25,11 +25,6 @@
                     <FontIcon Glyph="&#xE74D;" />
                 </MenuFlyoutItem.Icon>
             </MenuFlyoutItem>
-            <MenuFlyoutItem Text="Copy to Device" Click="Copy_Single_File_to_MP3">
-                <MenuFlyoutItem.Icon>
-                    <FontIcon Glyph="&#xE8C8;" />
-                </MenuFlyoutItem.Icon>
-            </MenuFlyoutItem>
         </MenuFlyout>
 
         <!-- Episode Item Template -->
@@ -104,12 +99,6 @@
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <FontIcon Glyph="&#xE710;" FontSize="14" />
                         <TextBlock Text="Add Show" />
-                    </StackPanel>
-                </Button>
-                <Button Click="Copy_Files_to_MP3" ToolTipService.ToolTip="Sync to Garmin, MP3 player, or folder">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <FontIcon Glyph="&#xE836;" FontSize="14" />
-                        <TextBlock Text="Sync to Device" />
                     </StackPanel>
                 </Button>
                 <Button Click="Clear_Cache_Button_Click" ToolTipService.ToolTip="Clear downloads">
