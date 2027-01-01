@@ -219,11 +219,18 @@ public sealed partial class MainPage : Page
 
     private static Uri? GetEnclosureUrl(SyndicationItem item)
     {
+        // Debug: log all links
+        foreach (var link in item.Links)
+        {
+            System.Diagnostics.Debug.WriteLine($"Link: Rel={link.Relationship}, Type={link.MediaType}, Uri={link.Uri}");
+        }
+
         // First, look for enclosure relationship (the actual audio file)
         foreach (var link in item.Links)
         {
             if (link.Relationship?.Equals("enclosure", StringComparison.OrdinalIgnoreCase) == true)
             {
+                System.Diagnostics.Debug.WriteLine($"Found enclosure: {link.Uri}");
                 return link.Uri;
             }
         }
@@ -235,11 +242,22 @@ public sealed partial class MainPage : Page
                 (link.MediaType.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) ||
                  link.MediaType.Equals("application/octet-stream", StringComparison.OrdinalIgnoreCase)))
             {
+                System.Diagnostics.Debug.WriteLine($"Found audio type: {link.Uri}");
                 return link.Uri;
             }
         }
 
-        // Third: look for URLs ending in common audio extensions
+        // Third, look for any link with a MediaType set (enclosures have this, regular links don't)
+        foreach (var link in item.Links)
+        {
+            if (!string.IsNullOrEmpty(link.MediaType))
+            {
+                System.Diagnostics.Debug.WriteLine($"Found link with MediaType: {link.Uri}");
+                return link.Uri;
+            }
+        }
+
+        // Fourth: look for URLs ending in common audio extensions
         foreach (var link in item.Links)
         {
             var path = link.Uri?.AbsolutePath?.ToLowerInvariant() ?? "";
@@ -247,6 +265,7 @@ public sealed partial class MainPage : Page
                 path.EndsWith(".aac") || path.EndsWith(".ogg") ||
                 path.EndsWith(".wav"))
             {
+                System.Diagnostics.Debug.WriteLine($"Found audio extension: {link.Uri}");
                 return link.Uri;
             }
         }
@@ -254,6 +273,7 @@ public sealed partial class MainPage : Page
         // Fallback: return last link (original behavior)
         if (item.Links.Count > 0)
         {
+            System.Diagnostics.Debug.WriteLine($"Fallback to last link: {item.Links.Last().Uri}");
             return item.Links.Last().Uri;
         }
 
