@@ -10,6 +10,7 @@ public class PortableDevice
     public string Name { get; set; } = string.Empty;
     public string Description { get; set; } = string.Empty;
     public DeviceInformation? DeviceInfo { get; set; }
+    public StorageFolder? RootFolder { get; set; }
 }
 
 public static class PortableDeviceHelper
@@ -28,13 +29,27 @@ public static class PortableDeviceHelper
 
             foreach (var deviceInfo in deviceInfoCollection)
             {
-                devices.Add(new PortableDevice
+                var device = new PortableDevice
                 {
                     Id = deviceInfo.Id,
                     Name = deviceInfo.Name,
                     Description = GetDeviceDescription(deviceInfo),
                     DeviceInfo = deviceInfo
-                });
+                };
+
+                // Try to get root folder immediately to verify access
+                try
+                {
+                    device.RootFolder = StorageDevice.FromId(deviceInfo.Id);
+                    System.Diagnostics.Debug.WriteLine($"Device '{device.Name}' accessible at: {device.RootFolder?.Path}");
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"Device '{device.Name}' - initial access failed: {ex.Message}");
+                    // Still add the device, we'll try alternative methods later
+                }
+
+                devices.Add(device);
             }
         }
         catch (Exception ex)
@@ -55,50 +70,111 @@ public static class PortableDeviceHelper
         return "Portable Device";
     }
 
-    public static Task<StorageFolder?> GetDeviceStorageAsync(PortableDevice device)
+    public static async Task<StorageFolder?> GetDeviceStorageAsync(PortableDevice device)
     {
+        // First, try cached root folder
+        if (device.RootFolder != null)
+        {
+            try
+            {
+                // Verify it's still accessible
+                await device.RootFolder.GetFoldersAsync();
+                return device.RootFolder;
+            }
+            catch
+            {
+                device.RootFolder = null;
+            }
+        }
+
+        // Try StorageDevice.FromId
         try
         {
-            // Get the root storage folder for the MTP device
             var storageFolder = StorageDevice.FromId(device.Id);
-            return Task.FromResult<StorageFolder?>(storageFolder);
+            device.RootFolder = storageFolder;
+            return storageFolder;
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"Error accessing device storage: {ex.Message}");
-            return Task.FromResult<StorageFolder?>(null);
+            System.Diagnostics.Debug.WriteLine($"StorageDevice.FromId failed: {ex.Message}");
         }
+
+        // Try alternative: look for removable drives that match device name
+        try
+        {
+            var removableDrives = await KnownFolders.RemovableDevices.GetFoldersAsync();
+            foreach (var drive in removableDrives)
+            {
+                System.Diagnostics.Debug.WriteLine($"Found removable drive: {drive.Name} at {drive.Path}");
+                if (drive.Name.Contains(device.Name, StringComparison.OrdinalIgnoreCase) ||
+                    device.Name.Contains(drive.Name, StringComparison.OrdinalIgnoreCase))
+                {
+                    device.RootFolder = drive;
+                    return drive;
+                }
+            }
+
+            // If only one removable device, assume it's the one
+            if (removableDrives.Count == 1)
+            {
+                device.RootFolder = removableDrives[0];
+                return removableDrives[0];
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"RemovableDevices lookup failed: {ex.Message}");
+        }
+
+        return null;
     }
 
-    public static async Task<StorageFolder?> GetOrCreateMusicFolderAsync(StorageFolder deviceRoot)
+    public static async Task<StorageFolder?> GetOrCreatePodcastsFolderAsync(StorageFolder deviceRoot, string preferredPath = "")
     {
         try
         {
-            // Common music folder names on portable devices
-            string[] musicFolderNames = { "Music", "MUSIC", "Podcasts", "PODCASTS", "Media", "MEDIA" };
+            // If a preferred path is specified, try to navigate to it
+            if (!string.IsNullOrEmpty(preferredPath))
+            {
+                var pathParts = preferredPath.Trim('/').Split('/');
+                StorageFolder current = deviceRoot;
 
-            // Try to find existing music folder
+                foreach (var part in pathParts)
+                {
+                    if (string.IsNullOrEmpty(part)) continue;
+
+                    try
+                    {
+                        current = await current.GetFolderAsync(part);
+                    }
+                    catch
+                    {
+                        // Folder doesn't exist, try to create it
+                        current = await current.CreateFolderAsync(part, CreationCollisionOption.OpenIfExists);
+                    }
+                }
+                return current;
+            }
+
+            // Default behavior: look for common podcast/music folders
+            string[] folderNames = { "Podcasts", "PODCASTS", "Music", "MUSIC", "Media", "MEDIA" };
+
             var folders = await deviceRoot.GetFoldersAsync();
+
+            // Check for GARMIN folder structure
             foreach (var folder in folders)
             {
-                if (musicFolderNames.Contains(folder.Name, StringComparer.OrdinalIgnoreCase))
-                {
-                    return folder;
-                }
-
-                // Check for Garmin-specific paths
                 if (folder.Name.Equals("GARMIN", StringComparison.OrdinalIgnoreCase))
                 {
                     var garminFolders = await folder.GetFoldersAsync();
                     foreach (var subFolder in garminFolders)
                     {
-                        if (subFolder.Name.Equals("Music", StringComparison.OrdinalIgnoreCase) ||
-                            subFolder.Name.Equals("Podcasts", StringComparison.OrdinalIgnoreCase))
+                        if (subFolder.Name.Equals("Podcasts", StringComparison.OrdinalIgnoreCase))
                         {
                             return subFolder;
                         }
                     }
-                    // Create Podcasts folder in GARMIN if it doesn't exist
+                    // Create Podcasts folder in GARMIN
                     try
                     {
                         return await folder.CreateFolderAsync("Podcasts", CreationCollisionOption.OpenIfExists);
@@ -107,35 +183,56 @@ public static class PortableDeviceHelper
                 }
             }
 
-            // Try to create a Music folder at root
+            // Check for standard folders
+            foreach (var folder in folders)
+            {
+                if (folderNames.Contains(folder.Name, StringComparer.OrdinalIgnoreCase))
+                {
+                    return folder;
+                }
+            }
+
+            // Create Podcasts folder at root
             try
             {
-                return await deviceRoot.CreateFolderAsync("Music", CreationCollisionOption.OpenIfExists);
+                return await deviceRoot.CreateFolderAsync("Podcasts", CreationCollisionOption.OpenIfExists);
             }
             catch
             {
-                // If we can't create, just use root
                 return deviceRoot;
             }
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"Error finding music folder: {ex.Message}");
+            System.Diagnostics.Debug.WriteLine($"Error finding podcasts folder: {ex.Message}");
             return deviceRoot;
         }
     }
 
     public static async Task<bool> CopyFileToDeviceAsync(StorageFile sourceFile, StorageFolder destinationFolder, IProgress<double>? progress = null)
     {
+        // Method 1: Try direct file copy (works for regular folders and some MTP devices)
         try
         {
-            // For MTP devices, we need to copy in chunks for better compatibility
+            var destFile = await destinationFolder.CreateFileAsync(sourceFile.Name, CreationCollisionOption.ReplaceExisting);
+            await sourceFile.CopyAndReplaceAsync(destFile);
+            System.Diagnostics.Debug.WriteLine($"Direct copy succeeded for {sourceFile.Name}");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Direct copy failed: {ex.Message}");
+        }
+
+        // Method 2: Try stream-based copy (better for MTP compatibility)
+        try
+        {
             var destFile = await destinationFolder.CreateFileAsync(sourceFile.Name, CreationCollisionOption.ReplaceExisting);
 
             using var sourceStream = await sourceFile.OpenStreamForReadAsync();
             using var destStream = await destFile.OpenStreamForWriteAsync();
 
-            var buffer = new byte[81920]; // 80KB buffer
+            var buffer = new byte[65536]; // 64KB buffer
             long totalBytes = sourceStream.Length;
             long bytesCopied = 0;
             int bytesRead;
@@ -147,12 +244,29 @@ public static class PortableDeviceHelper
                 progress?.Report((double)bytesCopied / totalBytes * 100);
             }
 
+            System.Diagnostics.Debug.WriteLine($"Stream copy succeeded for {sourceFile.Name}");
             return true;
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"Error copying file: {ex.Message}");
-            return false;
+            System.Diagnostics.Debug.WriteLine($"Stream copy failed: {ex.Message}");
         }
+
+        // Method 3: Try using temporary file and move (last resort)
+        try
+        {
+            var tempFolder = ApplicationData.Current.TemporaryFolder;
+            var tempFile = await sourceFile.CopyAsync(tempFolder, sourceFile.Name, NameCollisionOption.ReplaceExisting);
+
+            await tempFile.MoveAsync(destinationFolder, sourceFile.Name, NameCollisionOption.ReplaceExisting);
+            System.Diagnostics.Debug.WriteLine($"Temp-move copy succeeded for {sourceFile.Name}");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Temp-move copy failed: {ex.Message}");
+        }
+
+        return false;
     }
 }

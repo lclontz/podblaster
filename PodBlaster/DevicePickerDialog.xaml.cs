@@ -74,6 +74,13 @@ public sealed partial class DevicePickerDialog : ContentDialog
 
                 IsPrimaryButtonEnabled = true;
             }
+            else
+            {
+                // Device access failed - suggest using Browse Folder
+                await ShowErrorAsync(
+                    $"Could not access {device.Name} directly.\n\n" +
+                    "Try using 'Browse Folder...' instead - your device may appear as a drive in File Explorer.");
+            }
         }
     }
 
