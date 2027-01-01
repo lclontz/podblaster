@@ -477,6 +477,10 @@ public sealed partial class MainPage : Page
         ProgressUnderway.Visibility = Visibility.Visible;
         ProgressUnderway.IsActive = true;
 
+        // Log target folder info for debugging
+        System.Diagnostics.Debug.WriteLine($"Target folder: {targetFolder.Path}");
+        System.Diagnostics.Debug.WriteLine($"Target folder name: {targetFolder.Name}");
+
         int copied = 0;
         int failed = 0;
         int total = fileListToCopy.Count;

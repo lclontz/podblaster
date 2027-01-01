@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Windows.Devices.Enumeration;
 using Windows.Devices.Portable;
 using Windows.Storage;
@@ -324,6 +325,39 @@ public static class PortableDeviceHelper
             System.Diagnostics.Debug.WriteLine($"Temp-move copy failed: {ex.Message}");
         }
 
+        // Method 4: Try direct file system copy if path is accessible
+        try
+        {
+            string? destPath = destinationFolder.Path;
+            if (!string.IsNullOrEmpty(destPath) && Directory.Exists(destPath))
+            {
+                string destFilePath = Path.Combine(destPath, sourceFile.Name);
+                using var sourceStream = await sourceFile.OpenStreamForReadAsync();
+                using var destStream = new FileStream(destFilePath, FileMode.Create, FileAccess.Write, FileShare.None, 16384);
+
+                var buffer = new byte[16384];
+                int bytesRead;
+                while ((bytesRead = await sourceStream.ReadAsync(buffer, 0, buffer.Length)) > 0)
+                {
+                    await destStream.WriteAsync(buffer, 0, bytesRead);
+                }
+
+                System.Diagnostics.Debug.WriteLine($"Direct file system copy succeeded for {sourceFile.Name}");
+                return true;
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Direct file system copy failed: {ex.Message}");
+        }
+
         return false;
     }
+
+    public static string GetLastCopyError()
+    {
+        return _lastError;
+    }
+
+    private static string _lastError = "";
 }
